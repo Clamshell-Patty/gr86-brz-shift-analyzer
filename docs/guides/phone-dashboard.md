@@ -1,0 +1,61 @@
+# LILYGO phone dashboard and Alcy1
+
+The LILYGO T-Display-S3 sketch (`firmware/lilygo_display/ZD8_LILYGO_Display`) does three things:
+
+- shows the **Alcy1** shift game, Overview and Gear pages on its own 1.9-inch screen;
+- runs its own Wi-Fi network and serves a **phone dashboard** with Overview, Readings and Settings;
+- accepts a recorded drive over USB so you can test everything at a desk.
+
+Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots use test values):
+
+| Overview, portrait | Readings, portrait |
+|---|---|
+| ![Overview portrait](../images/phone-overview.png) | ![Readings portrait](../images/phone-readings.png) |
+
+![Overview landscape](../images/phone-landscape.png)
+
+![Readings landscape](../images/phone-readings-landscape.png)
+
+| LCD pages | Alcy1 shift game |
+|---|---|
+| ![LCD pages](../images/lilygo-lcd-pages.png) | ![Alcy1](../images/alcy1-lcd.png) |
+
+## Connect a phone
+
+1. Tap **BOOT (GPIO0)** on the LILYGO. It shows its Wi-Fi name, a 16-character password and the address.
+   The password is random per board and stored on it.
+2. Join that network on the phone. If the phone warns there is no internet, stay connected.
+3. Open **http://192.168.4.1**. Tap BOOT again to close the join screen.
+
+## Pages
+
+- **Overview:** continuous 0–8,000 rpm bar (red from 7,250), RPM, gear, speed, estimated fuel, oil and
+  coolant, clutch, brake and throttle. The gear stays blank in neutral and between gears, so it does not
+  flash N or -- on every shift.
+- **Alcy1:** the display's shift game screen, drawn on the phone as large as it fits. The display does the
+  scoring; the phone asks for its state about ten times a second. Turn the phone sideways for the largest view.
+- **HUD mirror:** the button beside the tabs flips the Overview tiles and the Alcy1 screen left to right so the reflection in
+  the windshield reads normally. Lay the phone flat with its top edge toward you. The phone remembers it. A windshield without a HUD layer shows a faint
+  double image (one reflection from each glass surface).
+- **Readings:** every decoded value with its CAN ID and age, plus a **Raw CAN frames** list showing the
+  latest payload of each ID seen. Useful for exploring the bus yourself.
+- **Settings:** choose what the LCD shows (Overview, Gear or Alcy1) and set the backlight (16 steps).
+
+## Replay a recording over USB (no car needed)
+
+1. Upload the sketch, then close Serial Monitor so the port is free.
+2. On Windows run `tools/gateway_simulator.cmd`, choose **Recorded drive over USB**, pick a `.ZD8` file
+   recorded by the Waveshare dashboard, select the LILYGO's port and click **Play recording**.
+3. The phone shows **Bench**. Telemetry follows the recording's own clock.
+
+Hold **GPIO14** for one second to switch between live gateway reception and the built-in demo. In demo mode
+BOOT steps through nine shift scenarios.
+
+## Alcy1 scoring in short
+
+Alcy1 finds the destination gear when RPM locks to a new ratio, and grades the RPM gap just before the
+clutch forced the engine onto that gear. A late gear report cannot hide a missed blip. Results are PERFECT, GREAT, GOOD or MISS; OVER-REV warns when
+the downshift target is above 7,000 rpm, and NO SCORE means the data could not support a grade. See
+[shift and clutch timing](../analysis/shift-and-clutch-timing.md) for the measurements behind it.
+
+The same scorer runs offline in `tools/alcy1-shift-game.html` and `tools/clutch-club.html`.

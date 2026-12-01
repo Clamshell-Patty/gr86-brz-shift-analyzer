@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ebe8e3">
+<title>Clutch Club · Shift trainer</title>
+<style>
+:root{--paper:#efede7;--ink:#211f25;--rule:#c7c3bb;--purple:#7955cb;--acid:#e7fb73;--mono:"IBM Plex Mono",Consolas,monospace;--sans:"Barlow",Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px var(--sans)}main{max-width:1180px;padding:22px clamp(16px,4vw,56px) 40px;margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:12px;font:700 11px var(--mono);letter-spacing:.09em}
+.mark{display:inline-flex;gap:3px;transform:skewX(-20deg);margin-right:9px;vertical-align:middle}.mark i{width:7px;height:17px;background:var(--ink)}.mark i:last-child{background:var(--purple)}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin:24px 0 19px}.hero h1{font:bold italic clamp(46px,7vw,88px)/.94 var(--sans);letter-spacing:-.085em;margin:0}.hero h1 span{color:var(--purple)}.hero p{max-width:255px;margin:0 0 3px;font-size:14px;line-height:1.45}
+.desk{display:grid;grid-template-columns:minmax(0,1.48fr) minmax(260px,1fr);gap:16px;align-items:stretch}.device{min-width:0;color:#faf8f0;background:#29272e;border:1px solid #15131a;box-shadow:0 3px 0 #16141a;border-radius:11px;padding:clamp(10px,2vw,23px);display:flex;flex-direction:column;justify-content:center}.device-head,.device-foot,.section-head,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}.device-head,.device-foot{font:600 10px var(--mono);letter-spacing:.08em;color:#bcb8c1}.device-head{margin-bottom:12px}.device-foot{margin-top:12px}.lamp{display:inline-block;width:7px;height:7px;background:var(--acid);border-radius:50%;margin-right:6px}.grooves{width:56px;height:7px;background:repeating-linear-gradient(115deg,#77737b 0 2px,transparent 2px 6px)}
+canvas{width:100%;height:auto;display:block;image-rendering:pixelated}.glass{padding:5px;background:#17151b;border-radius:4px}
+.controls,.rack,.audit{border:1px solid var(--rule);border-radius:9px;padding:17px;background:#f8f6f0}.section-head{margin-bottom:12px}h2{font-size:21px;margin:0;letter-spacing:-.055em}h3,.label,output,.chip{font:700 11px var(--mono);letter-spacing:.035em}.chip{background:#e7e2ef;padding:4px 6px;color:#523781;border-radius:3px}
+button,select,input{font:inherit}button,select{border:1px solid #aaa59c;background:#fffdf7;border-radius:5px;color:var(--ink)}button{cursor:pointer;padding:8px 11px;font-size:13px;font-weight:700}button:hover{border-color:var(--purple);background:#eee8f6}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #8b68da;outline-offset:2px}button.on,button[aria-pressed=true]{background:var(--acid);border-color:#3c4125}button.primary{background:var(--ink);color:white;border-color:var(--ink)}button.primary:hover{background:#4b385f}.small{font-size:12px;padding:6px 9px}kbd{font:10px var(--mono);border:1px solid #c5bfb9;border-radius:3px;padding:1px 3px;margin-left:3px}
+.pedals,.gears{display:flex;gap:5px}.pedals button{flex:1;white-space:nowrap}.gears button{flex:1;padding:6px 0}.controls p,.rack p,.audit p{font-size:13px;line-height:1.4;margin:7px 0;color:#514d54}.controls h3{margin:13px 0 6px}.line{border-top:1px solid var(--rule);margin:13px 0 9px}.range{width:100%;accent-color:var(--purple)}.tools{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0 0}
+.lower{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:19px}.rack select{padding:9px;min-width:0;flex:1;width:100%;font-weight:600;font-size:14px}.rack .row{align-items:stretch}.eyebrow{font:600 10px var(--mono);letter-spacing:.09em;color:#625b66}.trace{font:12px/1.5 var(--mono);min-height:38px;margin:7px 0 0;overflow-wrap:anywhere}.audit output{color:#594085}.history{list-style:none;padding:0;margin:8px 0 0;max-height:130px;overflow:auto;font:12px/1.65 var(--mono)}.history li{border-top:1px solid #ddd8d1}.history b{float:right}details{border-top:1px solid var(--rule);margin-top:18px;padding:11px 0}summary{cursor:pointer;font-weight:bold;font-size:14px}details p{max-width:850px;line-height:1.5;font-size:14px}footer{font:10px var(--mono);letter-spacing:.07em;display:flex;justify-content:space-between;color:#655e66}
+@media(max-width:760px){.desk,.lower{grid-template-columns:1fr}.hero{align-items:flex-start;flex-direction:column;gap:8px}.hero p{max-width:none}.hero{margin:18px 0 14px}.device{padding:12px}.controls,.rack,.audit{padding:14px}header{font-size:10px}}
+[hidden]{display:none!important}.road-pedal{margin:9px 0}.road-pedal .row{font-size:13px}.road-pedal output{font-size:14px}.road-pedal canvas{height:36px;width:100%;margin-top:3px;background:#eeeae4;border-bottom:1px solid var(--rule);image-rendering:auto}
+#roadNav .row{align-items:center;margin:7px 0;flex-wrap:wrap}#roadNav label{font-size:12px}#roadNav select{font:12px var(--mono);padding:6px}#roadNav #eventPick{flex:1;min-width:145px}#roadNav #rate{flex:none;width:auto}#roadLocation{font:12px var(--mono);margin-top:11px}#roadNav input{width:100%}
+</style></head>
+<style>
+#pages{display:flex;gap:8px;margin:12px 0}#pages [aria-pressed=true]{background:#29272e;color:white}
+#raijinPage{width:100%;border:0;display:block;margin-top:12px}#raijinPage[hidden]{display:none}
+.raijin main > :is(.hero,.desk,details,footer),.raijin .audit,.raijin #case,.raijin #caseNote{display:none}
+.raijin .lower{display:block}.raijin .rack .row{justify-content:flex-start}
+</style>
+<body><main>
+<nav id="pages" aria-label="Playback page"><button id="clubTab" aria-pressed="true">Clutch Club</button><button id="raijinTab" aria-pressed="false">✦ Alcy1</button></nav>
+<header><span><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>ZD8 / DRIVING INSTRUMENTS</span><span>6MT · DESKTOP LAB</span></header>
+<div class="hero"><h1>Clutch<span>Club.</span></h1><p>Replay your recorded shifts or take the controls and try a rev match.</p></div>
+<div class="desk">
+<section class="device" aria-label="LilyGO shift display"><div class="device-head"><span><i class="lamp"></i>T-DISPLAY S3</span><span>320 × 170</span></div>
+<div class="glass"><canvas id="lcd" width="320" height="170" aria-label="Live dashboard with gear, RPM, targets, score and trace"></canvas></div>
+<div class="device-foot"><span>BRZ tS / SHIFT MONITOR</span><span class="grooves"></span></div></section>
+<section class="controls"><div class="section-head"><h2 id="inputTitle">Driver controls</h2><span class="chip" id="mode">FREE PLAY</span></div>
+<div id="manualControls">
+<div class="pedals"><button id="clutch" aria-pressed="false">Clutch <kbd>C</kbd></button><button id="gas">Gas <kbd>W</kbd></button><button id="brake">Brake <kbd>S</kbd></button></div>
+<p>Click clutch to latch. Hold gas or brake. On keyboard, hold C for clutch.</p>
+<h3>SHIFT LEVER</h3><div id="gears" class="gears" aria-label="Select gear"></div>
+<p>Clutch in, select a gear, then release. Keys 1–6, N and R.</p>
+<div class="line"></div><div class="row"><label class="label" for="delay">GEAR REPORT DELAY</label><output id="delayVal" for="delay"></output></div>
+<input class="range" type="range" id="delay" min="0" max="1500" step="50" value="650">
+<div class="tools"><button class="small" id="drop">Drop link · 0.8 s</button><button class="small" id="reset">Restart in 4th</button></div>
+</div><div id="roadPedals" hidden>
+<div class="road-pedal"><div class="row"><span>Clutch switch</span><output id="roadClutch">—</output></div><canvas id="lineClutch" aria-hidden="true"></canvas></div>
+<div class="road-pedal"><div class="row"><span>Brake pressure</span><output id="roadBrake">—</output></div><canvas id="lineBrake" aria-hidden="true"></canvas></div>
+<div class="road-pedal"><div class="row"><span>Accelerator</span><output id="roadGas">—</output></div><canvas id="lineGas" aria-hidden="true"></canvas></div>
+<p id="roadLocation"></p><p>Between edited shifts, RPM blends from release to the next press. Pedals show recorded inputs.</p>
+</div></section></div>
+<div class="lower"><section class="rack"><div class="section-head"><h2>Tracks</h2><span class="eyebrow" id="trackType">DEMO RUNS</span></div>
+<div class="row"><select id="case" aria-label="Track"></select><button class="primary" id="play">▶ Play</button></div>
+<div id="roadNav" hidden><div class="row"><output id="roadTime" for="roadSeek"></output><label>Speed <select id="rate"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label></div>
+<input id="roadSeek" class="range" type="range" min="0" max="1" step="1" value="0" aria-label="Track time">
+<div class="row"><label for="eventPick">Jump to event</label><select id="eventPick"></select><button id="firstMotion" class="small" title="Jump to the forward 1 km/h crossing" hidden>First motion</button></div></div>
+<p id="caseNote"></p><p id="hint" role="status"></p></section>
+<section class="audit"><div class="section-head"><h2>Shift evidence</h2><output id="phase">READY</output></div><div class="trace" id="evidence" aria-live="polite"></div><ol class="history" id="history"></ol></section></div>
+<details><summary>Scoring, timing &amp; session limits</summary>
+<p>The clutch switch opens an attempt from a stable forward gear. Its release freezes the median RPM and road speed observed 40–120 ms before the switch edge. This is a proxy for the driver’s input near engagement. The real bite point is unknown. A late CAN gear must agree with a settled speed/RPM ratio before a verdict is awarded. Unknown, reverse, same-gear and interrupted attempts earn zero.</p>
+<p>Within 150 RPM earns 100 points, within 400 earns 60, within 800 earns 20. A larger miss or a target above 7,000 earns zero. The latter is a display warning. The 9,999-point counter saturates. The latest 12 results and 256 telemetry samples overwrite the oldest entries. Each shift retains one release estimate. The live graph spans the last 2.56 seconds of simulated time.</p>
+<p>On the recorded track, the first 200 ms of off-pedal RPM are compared with BRZ traces using time since lift, prior accelerator input, outgoing gear and starting RPM. A blip ends that comparison. Free play uses those early RPM curves where the recordings provide a reference. RPM blends are for playback only. Shift evidence uses the original drive.</p>
+<p>Road points use the estimated mismatch at the first 160 ms window where engine RPM, road speed, pedal and acceleration support clutch pickup. A shift with only release-edge evidence shows its mismatch without a grade. Launches show time from 1 km/h to ratio agreement. The recorded score is separate from free play.</p>
+<div class="tools"><button id="limit">Exercise limits · replay 105 shifts</button><button id="clear">Clear session</button></div></details>
+<footer><span>CLUTCH CLUB / HTML PROTOTYPE</span><span>LILYGO · v0.3.0 REFERENCE</span></footer>
+<iframe id="raijinPage" title="Alcy1 recorded drive" hidden></iframe>
+</main>
+<!-- recorded-track -->
+<script src="can-replay.js"></script>
+<script src="clutch-club-road.js"></script>
+<script>
+'use strict';
+const ratios=[0,3.626,2.189,1.541,1.213,1,.767];
+const circumference=Math.PI*(18*.0254+2*.215*.40);
+const target=(speed,gear)=>speed/3.6*60/circumference*4.1*ratios[gear];
+const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+const gearName=g=>g===0?'N':g===-1?'R':String(g);
+function gradeMatch(goal,error){
+  const abs=Math.abs(error),high=goal>7000;
+  const points=high?0:abs<=150?100:abs<=400?60:abs<=800?20:0;
+  return {points,title:high?'OVER LIMIT':points===100?'ON BEAT':points===60?'CLOSE':points===20?'OFF BEAT':'MISSED'};
+}
+
+// Fixed capacity, newest sample at age zero.
+class Ring{
+  constructor(limit){this.data=new Array(limit);this.head=0;this.count=0}
+  push(item){this.data[this.head]=item;this.head=(this.head+1)%this.data.length;this.count=Math.min(this.count+1,this.data.length)}
+  at(age){return this.data[(this.head+this.data.length-1-age)%this.data.length]}
+}
+class Judge{
+  constructor(){this.points=0;this.log=new Ring(12);this.resetStream()}
+  resetStream(){
+    this.trace=new Ring(256);this.signals={};this.base=0;this.candidate=0;this.since=0;
+    this.active=null;this.prevClutch=null;this.last=null;this.state='ACQUIRING';this.live=false;
+  }
+  receive(name,value,time){this.signals[name]={value,time}}
+  read(name,t,maxAge){const s=this.signals[name];return s && t-s.time<=maxAge?s.value:null}
+  finish(title,note,points=0,detail={}){
+    this.last={title,note,points,from:this.active.from,...detail};
+    this.log.push(this.last);this.points=Math.min(9999,this.points+points);this.active=null;
+  }
+  tick(t){
+    const rpm=this.read('rpm',t,200),speed=this.read('speed',t,200),clutch=this.read('clutch',t,180);
+    const gear=this.read('gear',t,500),neutral=this.read('neutral',t,180),reverse=this.read('reverse',t,180);
+    this.live=[rpm,speed,clutch,neutral,reverse].every(v=>v!==null);
+    this.trace.push({t,rpm:this.live?rpm:null,speed,clutch});
+    if(!this.live || reverse || speed<5){
+      const why=!this.live?'SIGNAL GAP':reverse?'REVERSE':'LOW SPEED';
+      if(this.active)this.finish('NO GRADE',why);
+      this.base=this.candidate=0;this.prevClutch=null;this.state=why;return;
+    }
+    let match=0;
+    if(!clutch && !neutral && gear>0 && Math.abs(rpm/target(speed,gear)-1)<=.06)match=gear;
+    if(match!==this.candidate){this.candidate=match;this.since=t}
+    const settled=match && t-this.since>=200 ? match:0;
+    if(this.active && clutch && this.prevClutch===false)this.finish('NO GRADE','Clutch pressed again before confirmation');
+    if(!this.active && this.prevClutch===false && clutch && this.base){
+      this.active={from:this.base,start:t,release:null};this.last=null;this.base=0;
+    }
+    const a=this.active;
+    if(a){
+      if(!clutch && this.prevClutch===true){
+        a.release=t;
+        const samples=[];
+        for(let i=0;i<this.trace.count;i++){
+          const s=this.trace.at(i),age=t-s.t;
+          if(age>120)break;
+          if(age>=40 && s.t>=a.start && s.clutch && s.rpm!==null)samples.push(s);
+        }
+        if(samples.length<5)this.finish('NO GRADE','Too few pre-release samples');
+        else{a.rpm=median(samples.map(s=>s.rpm));a.speed=median(samples.map(s=>s.speed))}
+      }
+      if(this.active && a.release!==null && settled && settled!==a.from){
+        const goal=target(a.speed,settled),error=Math.round(a.rpm-goal);
+        const {points,title}=gradeMatch(goal,error);
+        this.finish(title,'',points,{to:settled,rpm:Math.round(a.rpm),goal:Math.round(goal),error,release:a.release,wait:t-a.release});
+      }else if(this.active && ((a.release!==null && t-a.release>2300) || t-a.start>8000)){
+        this.finish('NO GRADE',settled===a.from?'Returned to the same gear':'Gear unconfirmed or attempt expired');
+      }
+    }
+    if(!this.active && !clutch)this.base=settled;
+    this.state=this.active?(this.active.release===null?'LISTENING':'CONFIRMING'):neutral?'NEUTRAL':this.base?'IN GEAR':'ACQUIRING';
+    this.prevClutch=clutch;
+  }
+}
+</script>
+<script>
+// Driver actions affect this simplified plant. Only sampled sensor outputs cross into Judge.
+class Car{
+  constructor(judge,gear=4,speed=72){
+    this.judge=judge;this.t=0;this.speed=speed;this.rpm=target(speed,gear);this.gear=gear;
+    this.report=gear;this.reportDue=0;this.clutch=false;this.switch=false;this.switchDue=0;
+    this.gas=false;this.brake=false;this.dropUntil=0;this.coupling=1;
+    this.previousGas=false;this.liftAt=null;this.curve=null;this.curveAt=0;
+  }
+  pedal(down,delay){
+    if(this.clutch===down)return;
+    this.clutch=down;this.switchDue=this.t+(down?30:40);this.reportDue=down?Infinity:this.t+delay;
+  }
+  select(gear){if(!this.clutch)return false;this.gear=gear;return true}
+  tick(){
+    this.t+=10;
+    if(this.previousGas&&!this.gas)this.liftAt=this.t;
+    this.previousGas=this.gas;
+    if(this.gas)this.curve=null;
+    if(this.t>=this.switchDue&&this.switch!==this.clutch){
+      this.switch=this.clutch;
+      this.curve=this.switch&&!this.gas&&this.liftAt!==null?
+        CanReplay.earlyRpmCurve(this.gear,this.rpm,this.t-this.liftAt,100):null;
+      this.curveAt=this.t;
+    }
+    if(this.t>=this.reportDue)this.report=this.gear;
+    this.coupling=clamp(this.coupling+(this.clutch?-.25:.065),0,1);
+    this.speed=clamp(this.speed+(this.gas&&this.gear!==0?4*this.coupling:0)*.01-(this.brake?.14:0),0,165);
+    const age=this.t-this.curveAt;
+    const change=this.curve&&age<200?CanReplay.rpmOffset(this.curve,age+10)-CanReplay.rpmOffset(this.curve,age):(this.gas?5200:-1150)*.01;
+    const free=this.rpm+change;
+    const locked=this.gear>0?target(this.speed,this.gear):this.gear<0?target(this.speed,1):free;
+    this.rpm=clamp(free+(locked-free)*this.coupling*.36,800,9250);
+    const t=this.t,j=this.judge;
+    if(t>=this.dropUntil){
+      j.receive('rpm',Math.round(this.rpm),t);
+      if(t%20===0){j.receive('speed',this.speed,t);j.receive('gas',this.gas?100:0,t);j.receive('brake',this.brake,t)}
+      if(t%30===0){j.receive('clutch',this.switch,t);j.receive('neutral',this.gear===0,t);j.receive('reverse',this.gear<0,t)}
+      if(t%50===0)j.receive('gear',this.report,t);
+    }
+    j.tick(t);
+  }
+}
+const demos=[
+  ['Clean blip','4 → 3 at 72 km/h. A short throttle blip lifts RPM before the clutch comes out.',4,72,3,'blip'],
+  ['Missed blip','The same 4 → 3 shift at 72 km/h, with the throttle left closed.',4,72,3,'miss'],
+  ['Clean upshift','3 → 4 at 72 km/h. Let the engine fall into the next gear.',3,72,4,'up'],
+  ['Same gear','Press the clutch in 4th and release without selecting another gear.',4,72,4,'same'],
+  ['Signal gap','The link drops during a 4 → 3 shift and recovers after release.',4,72,3,'gap'],
+  ['Over-limit downshift','At 105 km/h the target for 2nd is above the display ceiling.',3,105,2,'high']
+];
+const judge=new Judge();let car,run=null,mode='FREE PLAY',message='',delay=650;
+let road=null,roadScores=[],roadDataRequest=null;
+function loadCar(gear=4,speed=72){
+  run=null;mode='FREE PLAY';judge.resetStream();car=new Car(judge,gear,speed);
+  for(let i=0;i<256;i++)car.tick();
+}
+function beginDemo(index){
+  const [name,,gear,speed,to,type]=demos[index];
+  loadCar(gear,speed);run={start:car.t,to,type};mode='DEMO';message=name+' · running';
+}
+function advance(){
+  if(run){
+    const age=car.t-run.start;
+    if(age===200)car.pedal(true,delay);
+    if(age===350 && run.type!=='same')car.select(0);
+    if(age===490)car.select(run.to);
+    if(age===560 && run.type==='blip')car.gas=true;
+    if(age===840)car.gas=false;
+    if(age===660 && run.type==='gap')car.dropUntil=car.t+800;
+    if(age===1000)car.pedal(false,delay);
+    if(age>=3650){run=null;mode='FREE PLAY';message='Run complete. Replay or take the controls.'}
+  }
+  car.tick();
+}
+const $=id=>document.getElementById(id);
+const lcd=$('lcd'),ctx=lcd.getContext('2d');
+const color={bg:'#171523',ink:'#fffaf2',soft:'#b8b0c7',grid:'#393547',lime:'#e4fb77',violet:'#b49afa',warn:'#ff9479'};
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function type(str,x,y,size,ink=color.ink,align='left',face='mono'){
+  ctx.fillStyle=ink;ctx.textAlign=align;ctx.textBaseline='alphabetic';
+  ctx.font=(face==='hero'?'italic 900 ':'bold ')+size+'px '+(face==='mono'?'Consolas, monospace':'Arial, sans-serif');
+  ctx.fillText(str,x,y);
+}
+function line(x,y,x2,y2,c){ctx.strokeStyle=c;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x+.5,y+.5);ctx.lineTo(x2+.5,y2+.5);ctx.stroke()}
+function roadPhase(f){
+  const s=f.event;
+  if(f.ms<s.press)return 'APPROACH';
+  if(s.launch&&f.ms<s.on)return 'CLUTCH HELD';
+  if(f.ms>=s.off)return s.launch?'LAUNCHED':s.pickup?gradeMatch(s.pickup.goal,s.pickup.error).title:'SHIFT COMPLETE';
+  if(s.pickup&&f.ms>=s.pickup.t)return 'PICKUP CUE';
+  if(s.ratioAt!==null&&f.ms>=s.ratioAt)return 'RATIO AGREES';
+  if(s.launch)return 'LAUNCHING';
+  if(s.via&&s.neutral.length===2&&f.ms>=s.neutral[0][1]&&f.ms<s.neutral[1][0])return '4TH · DRIVER';
+  if(s.old>s.next&&f.pedal>=15)return 'THROTTLE BLIP';
+  return f.neutral===1?'NEUTRAL':'CLUTCH DOWN';
+}
+function paint(f=null,history=null){
+  const t=f?f.ms:car.t,j=judge;
+  const read=(k,ttl)=>f?f[k]:j.read(k,t,ttl);
+  const rpmTrace=f?road.rpmTrace(road.time):null;
+  const rpm=f?rpmTrace[0].rpm:read('rpm',200),speed=read('speed',200),reverse=read('reverse',180),neutral=read('neutral',180),selected=read('gear',500);
+  const live=f?[rpm,speed,neutral,reverse,f.clutch].every(v=>v!==null):j.live;
+  const displayed=!live?'—':reverse?'R':neutral?'N':selected>0?selected:'—';
+  const ref=j.active?.from||j.base,up=ref&&ref<6?target(speed,ref+1):null,down=ref>1?target(speed,ref-1):null;
+  const result=j.last,warning=(f?f.goal:down)>7000,accent=warning?color.warn:color.lime;
+  const count=f?history.length:j.trace.count,sample=i=>f?history[i]:j.trace.at(i);
+  const score=f?(roadScores[f.ms>=f.event.off?f.index:f.index-1]??0):j.points;
+  rect(0,0,320,170,color.bg);rect(0,0,320,15,'#332c46');rect(6,5,4,5,live?color.lime:color.warn);
+  type(f?(f.index+1)+' / '+road.data.events.length+'   '+ClutchRoad.eventName(f.event):live?'LIVE / SHIFT TRACE':'LINK / WAIT',14,11,9);
+  type((f?'ROAD SCORE ':'SCORE ')+String(score).padStart(4,'0'),313,11,10,color.lime,'right');
+  type('CAN GEAR',7,29,9,color.soft);type(displayed,6,62,36,color.violet,'left','hero');
+  type('KM/H',68,29,9,color.soft);type(speed===null?'—':Math.round(speed),67,61,28,color.ink,'left','hero');
+  type(rpmTrace?.[0].blended?'RPM · BLEND':'ENGINE RPM',312,29,9,color.soft,'right');type(rpm===null?'—':String(Math.round(rpm)).padStart(4,'0'),312,64,41,color.ink,'right','hero');
+  let lo=0,hi=8500;
+  if(f){
+    const values=rpmTrace.map(p=>p.rpm).concat(history.map(p=>p.goal)).filter(Number.isFinite);
+    if(values.length){lo=Math.max(0,500*Math.floor((Math.min(...values)-200)/500));hi=Math.max(lo+1000,500*Math.ceil((Math.max(...values)+200)/500));}
+  }
+  const yFor=v=>Math.round(114-clamp((v-lo)/(hi-lo),0,1)*47);
+  rect(6,68,308,50,'#211e2e');
+  for(let i=0;i<count;i++){
+    const p=sample(i);
+    if(p.clutch && p.rpm!==null)rect(Math.round(312-i*1.19),69,2,48,'#332944');
+  }
+  for(let x=14;x<314;x+=24)line(x,69,x,116,color.grid);
+  for(let y=74;y<118;y+=12)line(7,y,313,y,color.grid);
+  for(const [v,c] of f?[]:[[up,color.soft],[down,accent]]){
+    if(v===null)continue;
+    const y=yFor(v);for(let x=9;x<314;x+=8)rect(x,y,4,1,c);
+  }
+  if(f){
+    ctx.beginPath();ctx.setLineDash([4,3]);let cont=false;
+    for(let i=count-1;i>=0;i--){
+      const v=history[i].goal;if(v===null){cont=false;continue;}
+      const x=312-i*1.19,y=yFor(v);
+      if(cont&&history[i+1].targetGear===history[i].targetGear)ctx.lineTo(x,y);else ctx.moveTo(x,y);cont=true;
+    }
+    ctx.lineWidth=1;ctx.strokeStyle=accent;ctx.stroke();ctx.setLineDash([]);
+  }
+  ctx.beginPath();let connect=false;
+  for(let i=(rpmTrace?.length??count)-1;i>=0;i--){
+    const p=rpmTrace?rpmTrace[i]:sample(i);if(p.rpm===null){connect=false;continue}
+    if(p.breakBefore)connect=false;
+    const x=312-i*1.19,y=yFor(p.rpm);
+    if(connect)ctx.lineTo(x,y);else ctx.moveTo(x,y);connect=true;
+  }
+  ctx.lineWidth=2;ctx.strokeStyle=color.violet;ctx.stroke();
+  const release=f?(f.ms>=f.event.off?f.event.off:null):j.active?.release??result?.release;
+  if(release!=null){
+    const x=Math.round(312-(t-release+(f?0:80))*.119);
+    if(x>=9 && x<=312 && (!f||release>=f.section.start)){
+      line(x,69,x,117,color.lime);
+      if(!f&&result?.to){const y=yFor(result.goal);rect(x-3,y-3,7,7,color.lime);rect(x-1,y-1,3,3,color.bg)}
+    }
+  }
+  if(rpm!==null)rect(310,yFor(rpm)-2,4,5,color.ink);
+  if(f){
+    type('TARGET '+(f.goal??'—'),7,129,11,accent);
+    type('Δ '+(rpmTrace[0].blended||f.goal===null||rpm===null?'—':Math.round(rpm-f.goal)),97,129,11,color.soft);
+  }else{
+    type('↑ '+(up===null?'—':Math.round(up)),7,129,11,color.soft);
+    type('↓ '+(warning?'OVER 7K':down===null?'—':Math.round(down)),86,129,11,accent);
+  }
+  const clutch=read('clutch',180),gas=f?f.pedal:j.read('gas',t,200),brake=read('brake',200);
+  for(const [x,label,v] of [[206,'CL',clutch],[245,'TH',gas],[283,'BR',brake]]){
+    rect(x,121,4,8,v===null?color.warn:v?color.lime:color.grid);type(label,x+7,129,9,color.soft);
+  }
+  const title=!live?'SIGNAL GAP':f?roadPhase(f):j.active?(j.active.release===null?'CATCH THE SHIFT':'WAIT FOR GEAR'):result?result.title:j.state==='IN GEAR'?'ON DECK':j.state;
+  const band=!live||['OVER LIMIT','MISSED'].includes(title)?color.warn:(f?f.clutch:j.active)?color.violet:color.lime;
+  rect(0,136,320,34,band);
+  for(let i=0;i<3;i++){ctx.fillStyle=color.bg;ctx.beginPath();ctx.moveTo(5+i*4,164);ctx.lineTo(10+i*4,142);ctx.lineTo(12+i*4,142);ctx.lineTo(7+i*4,164);ctx.fill()}
+  type(title,24,160,20,color.bg,'left','hero');
+  const detail=f?'TO '+f.event.next:j.active?'FROM '+j.active.from:result?.to?(result.error>0?'+':'')+result.error+' RPM  /  +'+result.points:result?'PASS':'READY';
+  type(detail,312,157,11,color.bg,'right');
+}
+function describe(r){
+  if(!r)return '';
+  if(!r.to)return r.title+' · '+r.note;
+  const signed=r.error>0?'+'+r.error:r.error;
+  return r.from+' → '+r.to+' · '+r.title+' · '+signed+' RPM. Sample '+r.rpm+' / target '+r.goal+' RPM. Confirmed '+r.wait+' ms after release.';
+}
+function setText(id,value){if($(id).textContent!==value)$(id).textContent=value}
+let renderedLog=null;
+const roadClock=ms=>{
+  const sec=Math.floor(ms/1000);
+  return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')+'.'+String(Math.floor(ms%1000/10)).padStart(2,'0');
+};
+function pedalTrace(id,key,top,stroke,trace){
+  const canvas=$(id),scale=Math.min(2,window.devicePixelRatio||1);
+  const width=Math.max(1,Math.round(canvas.clientWidth*scale)),height=Math.max(1,Math.round(canvas.clientHeight*scale));
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  const g=canvas.getContext('2d');g.clearRect(0,0,width,height);
+  g.strokeStyle='#d3cfc7';g.lineWidth=1;g.beginPath();
+  for(const age of [50,100,150,200,250]){const x=width*(1-age/255);g.moveTo(x,0);g.lineTo(x,height);}
+  g.stroke();g.beginPath();g.strokeStyle=stroke;g.lineWidth=2*scale;
+  let lastY=null;
+  for(let i=trace.length-1;i>=0;i--){
+    const value=trace[i][key];
+    if(value===null){lastY=null;continue;}
+    const x=(width-1)*(1-i/255),y=height-2*scale-(height-4*scale)*clamp(value/top,0,1);
+    if(lastY===null)g.moveTo(x,y);else if(key==='clutch')g.lineTo(x,lastY);
+    g.lineTo(x,y);lastY=y;
+  }
+  g.stroke();
+}
+function roadEvidence(f){
+  const e=f.event,t=f.ms;
+  if(t<e.press)return e.launch?'Approaching clutch press for launch.':'Approaching clutch press in gear '+e.old+'.';
+  if(e.launch&&t<e.on)return 'Switch down. First forward 1 km/h reading '+((e.on-e.press)/1000).toFixed(2)+' s after press.';
+  const parts=[];
+  if(e.launch){
+    parts.push('First motion at '+roadClock(e.on)+'.');
+    if(e.ratioAt!==null&&t>=e.ratioAt)parts.push('First-gear ratio agreement '+((e.ratioAt-e.on)/1000).toFixed(2)+' s after motion.');
+  }else{
+    parts.push(t>=e.on+200?CanReplay.describeApproach(e.approach)+'.':e.approach.kind+'.');
+    for(const [i,p] of e.pulses.entries()){
+      if(e.next<e.old&&p.peakAt!=null&&t>=p.peakAt)parts.push('Blip '+(i+1)+' at '+Math.round(p.peak)+'%'+
+        (p.afterLift&&t>=p.afterLift.t+100?' · after lift '+CanReplay.signedRpm(p.afterLift.delta)+' in 100 ms':'')+'.');
+    }
+    if(e.pickup&&t>=e.pickup.end)parts.push('Possible clutch pickup at '+CanReplay.signedRpm(e.pickup.error)+' vs target.');
+    if(e.ratioAt!==null&&t>=e.ratioAt)parts.push('Ratio agreement '+(Math.abs(e.ratioAt-e.off)/1000).toFixed(2)+' s '+(e.ratioAt<e.off?'before':'after')+' switch release.');
+  }
+  if(t>=e.off)parts.push(e.launch?'Switch released '+((e.off-e.on)/1000).toFixed(2)+' s after motion.':
+    'At switch release '+(e.releaseError===null?'RPM mismatch unavailable':CanReplay.signedRpm(e.releaseError)+' vs target')+
+    (e.pickup?'.':'. Pickup unresolved · ungraded.'));
+  return parts.join(' ');
+}
+let lastRoadLog=null,lastRoadPaint=null;
+function refreshRoad(){
+  lastRoadPaint=road.time;
+  const f=road.frame(),trace=road.history(f);paint(f,trace);
+  if(!$('raijinPage').hidden)$('raijinPage').contentWindow?.showDrive?.(road.data,road.time,f,road.rpmTrace(road.time)[0]);
+  const fields=[['roadClutch','lineClutch','clutch',1,'#7049a8',f.clutch==null?'—':f.clutch?'Down':'Up'],
+    ['roadBrake','lineBrake','brake',100,'#a55731',f.brake==null?'—':f.brake.toFixed(1)+' bar'],
+    ['roadGas','lineGas','pedal',100,'#286d58',f.pedal==null?'—':f.pedal.toFixed(1)+'%']];
+  for(const [id,lineId,key,top,ink,label] of fields){
+    setText(id,label);pedalTrace(lineId,key,top,ink,trace);
+    const sample=CanReplay.obs(f.section,key,f.ms);
+    $(id).title=sample.state+(sample.age===null?'':' · '+Math.round(sample.age)+' ms since source sample');
+  }
+  setText('roadLocation',f.source.label+' · '+roadClock(f.ms)+' source time');
+  setText('roadTime',roadClock(road.time)+' / '+roadClock(road.data.duration));
+  $('roadSeek').value=Math.round(road.time);$('roadSeek').setAttribute('aria-valuetext',roadClock(road.time));
+  if($('eventPick').value!==String(f.index))$('eventPick').value=String(f.index);
+  $('firstMotion').hidden=!f.event.launch;
+  setText('play',road.playing?'Ⅱ Pause':road.time>=road.data.duration?'↺ Replay':'▶ Play');
+  setText('phase',roadPhase(f));setText('evidence',roadEvidence(f));setText('hint','');
+  const done=road.time>=f.event.until?f.index:f.index-1;
+  if(done!==lastRoadLog){
+    lastRoadLog=done;$('history').replaceChildren();
+    for(let i=done;i>=Math.max(0,done-11);i--){
+      const e=road.data.events[i],li=document.createElement('li'),b=document.createElement('b');
+      li.textContent=ClutchRoad.eventName(e);b.textContent=e.launch?'Launch':e.pickup?'+'+gradeMatch(e.pickup.goal,e.pickup.error).points:'Ungraded';
+      li.append(b);$('history').append(li);
+    }
+  }
+}
+function refresh(){
+  if(road){refreshRoad();return;}
+  paint();setText('mode',mode);setText('phase',judge.state);setText('delayVal',delay+' ms');setText('hint',message);
+  $('clutch').setAttribute('aria-pressed',String(car.clutch));$('gas').classList.toggle('on',car.gas);$('brake').classList.toggle('on',car.brake);
+  for(const btn of $('gears').children)btn.setAttribute('aria-pressed',String(Number(btn.dataset.gear)===car.gear));
+  const a=judge.active;
+  const evidence=a?(a.release===null?'Capturing RPM and speed from gear '+a.from+'.':'Release sample '+Math.round(a.rpm)+' RPM. Waiting for destination gear.'):describe(judge.last) || 'Ready for a shift. Choose a demo or use the pedals.';
+  setText('evidence',evidence);
+  if(renderedLog!==judge.log.at(0)){
+    renderedLog=judge.log.at(0);$('history').replaceChildren();
+    for(let i=0;i<judge.log.count;i++){
+      const r=judge.log.at(i),li=document.createElement('li'),b=document.createElement('b');
+      li.textContent=r.from+' → '+(r.to??'·')+'   '+r.title;b.textContent='+'+r.points;li.append(b);$('history').append(li);
+    }
+  }
+}
+function manual(){if(run){run=null;mode='FREE PLAY';car.gas=car.brake=false;message='Manual controls active.'}}
+function selectGear(g){manual();message=car.select(g)?'Lever in '+gearName(g)+'. Release the clutch when ready.':'Press the clutch before selecting a gear.';refresh()}
+for(const g of [-1,0,1,2,3,4,5,6]){
+  const b=document.createElement('button');b.textContent=gearName(g);b.dataset.gear=g;b.onclick=()=>selectGear(g);$('gears').append(b);
+}
+for(const [i,entry] of demos.entries())$('case').add(new Option(entry[0],String(i)));
+$('case').add(new Option('Recorded drive · all shifts & launches','drive'));
+function enableRoadLayout(active){
+  $('manualControls').hidden=active;$('roadNav').hidden=$('roadPedals').hidden=!active;
+  $('limit').disabled=$('clear').disabled=active;
+  setText('inputTitle',active?'Recorded pedals':'Driver controls');setText('mode',active?'ROAD REPLAY':mode);
+  setText('trackType',active?'RECORDED DRIVE':'DEMO RUNS');
+}
+function roadData(){
+  if(globalThis.clutchClubTrack)return Promise.resolve(globalThis.clutchClubTrack);
+  if(!roadDataRequest)roadDataRequest=new Promise((ok,fail)=>{
+    const script=document.createElement('script');script.src='../recordings/clutch-club/drive-track.js';
+    script.onload=()=>globalThis.clutchClubTrack?ok(globalThis.clutchClubTrack):fail(Error('Empty track.'));
+    script.onerror=()=>fail(Error('Build the local track with node tools/build-clutch-club-track.cjs.'));
+    document.head.append(script);
+  }).catch(error=>{roadDataRequest=null;throw error;});
+  return roadDataRequest;
+}
+let requestId=0;
+async function showCase(){
+  const ticket=++requestId,choice=$('case').value;
+  if(choice!=='drive'){
+    if(road){road=null;lastRoadLog=null;renderedLog=null;loadCar();message='Manual controls active.';}
+    enableRoadLayout(false);$('play').disabled=false;setText('play','▶ Play');setText('caseNote',demos[Number(choice)][1]);refresh();return;
+  }
+  run=null;car.gas=car.brake=false;held.clear();$('play').disabled=true;setText('caseNote','Opening recorded drive…');
+  try{
+    const data=await roadData();if(ticket!==requestId)return;
+    road=new ClutchRoad.Player(data);road.rate=Number($('rate').value);
+    let points=0;
+    roadScores=data.events.map(e=>{if(e.pickup)points+=gradeMatch(e.pickup.goal,e.pickup.error).points;return Math.min(9999,points);});
+    const launches=data.events.filter(e=>e.launch).length;
+    setText('caseNote',(data.events.length-launches)+' shifts · '+launches+' launches · up to 2 s between events.');
+    $('eventPick').replaceChildren(...data.events.map((e,i)=>new Option((i+1)+' · '+data.sources[e.source].label+' '+roadClock(e.press)+' · '+ClutchRoad.eventName(e),String(i))));
+    $('roadSeek').max=data.duration;enableRoadLayout(true);lastRoadLog=null;refresh();
+  }catch(error){if(ticket===requestId)setText('caseNote','Could not open the drive. '+error.message);}
+  finally{if(ticket===requestId)$('play').disabled=false;}
+}
+$('case').onchange=showCase;$('play').onclick=()=>{
+  if($('case').value==='drive'){
+    if(!road){showCase();return;}
+    if(road.time>=road.data.duration)road.seek(0);
+    road.playing=!road.playing;
+    previous=null;
+  }else beginDemo($('case').selectedIndex);
+  refresh();
+};
+$('roadSeek').oninput=e=>{if(road){road.playing=false;road.seek(+e.target.value);refresh();}};
+$('rate').onchange=e=>{if(road)road.rate=Number(e.target.value);};
+$('eventPick').onchange=e=>{if(road){road.seek(road.data.events[Number(e.target.value)].at);refresh();}};
+$('firstMotion').onclick=()=>{if(road){const e=road.frame().event;if(e.launch){road.seek(e.motionAt);refresh();}}};
+$('delay').oninput=e=>{delay=Number(e.target.value);refresh()};
+$('clutch').onclick=()=>{manual();car.pedal(!car.clutch,delay);refresh()};
+for(const pedal of ['gas','brake']){
+  const b=$(pedal);b.onpointerdown=e=>{manual();b.setPointerCapture(e.pointerId);car[pedal]=true;refresh()};
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{car[pedal]=false;refresh()};
+}
+$('drop').onclick=()=>{car.dropUntil=car.t+800;message='Telemetry interrupted for 800 ms.';refresh()};
+$('reset').onclick=()=>{loadCar();message='Reset to 72 km/h in 4th. Session score retained.';refresh()};
+$('clear').onclick=()=>{judge.points=0;judge.log=new Ring(12);loadCar();message='New session.';refresh()};
+$('limit').onclick=()=>{
+  for(let n=0;n<105;n++){beginDemo(0);while(run)advance()}
+  message='105 clean shifts replayed. Score '+judge.points+' / 9999 · results '+judge.log.count+' / 12 · samples '+judge.trace.count+' / 256.';refresh();
+};
+const held=new Set();
+window.addEventListener('keydown',e=>{
+  if(road){
+    if(e.code==='Space'&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!['BUTTON','INPUT','SELECT','SUMMARY'].includes(e.target.tagName)){
+      e.preventDefault();$('play').click();
+    }
+    return;
+  }
+  if(e.ctrlKey||e.altKey||e.metaKey||e.repeat || ['SELECT','INPUT'].includes(e.target.tagName))return;
+  const k=e.key.toLowerCase();if(!/^[cswnr1-6]$/.test(k))return;
+  e.preventDefault();held.add(k);manual();
+  if(k==='c')car.pedal(true,delay);else if(k==='w')car.gas=true;else if(k==='s')car.brake=true;
+  else selectGear(k==='n'?0:k==='r'?-1:Number(k));refresh();
+});
+window.addEventListener('keyup',e=>{
+  if(road)return;
+  const k=e.key.toLowerCase();if(!held.delete(k))return;
+  if(k==='c')car.pedal(false,delay);if(k==='w')car.gas=false;if(k==='s')car.brake=false;refresh();
+});
+window.addEventListener('blur',()=>{if(!run){if(held.has('c'))car.pedal(false,delay);car.gas=car.brake=false}held.clear()});
+if(globalThis.clutchClubTrack||location.hash==='#drive')$('case').value='drive';
+let openingRaijin=false;
+async function switchPage(active){
+  openingRaijin=active;
+  const pane=$('raijinPage');
+  if(active){
+    if(!road){$('case').value='drive';await showCase();if(!road||!openingRaijin)return;}
+    if(!pane.hasAttribute('srcdoc')){
+      try{
+        if(!globalThis.raijinRoadHTML)await new Promise((ok,fail)=>{
+          const script=document.createElement('script');script.src='../recordings/clutch-club/raijin-page.js';
+          script.onload=ok;script.onerror=fail;document.head.append(script);
+        });
+        if(!openingRaijin)return;
+        pane.onload=()=>{if(!pane.hidden&&road)refreshRoad();};
+        pane.srcdoc=globalThis.raijinRoadHTML;
+      }catch{setText('caseNote','Alcy1 could not load. Rebuild the private drive track.');return;}
+    }
+  }
+  document.body.classList.toggle('raijin',active);pane.hidden=!active;
+  $('clubTab').setAttribute('aria-pressed',String(!active));$('raijinTab').setAttribute('aria-pressed',String(active));
+  if(road)refreshRoad();
+}
+$('clubTab').onclick=()=>switchPage(false);$('raijinTab').onclick=()=>switchPage(true);
+loadCar();showCase();refresh();
+let previous=null,budget=0,paintTime=0;
+function frame(now){
+  if(previous!==null&&road)road.advance(now-previous);
+  else if(previous!==null)budget+=Math.min(now-previous,100);
+  previous=now;
+  if(road)budget=0;
+  else while(budget>=10){advance();budget-=10}
+  if(now-paintTime>=50){if(!road||road.playing||road.time!==lastRoadPaint)refresh();paintTime=now}
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+document.addEventListener('visibilitychange',()=>{if(road&&document.hidden){road.playing=false;previous=null;refresh();}});
+window.addEventListener('resize',()=>{if(road)refresh();});
+</script></body></html>

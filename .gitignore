@@ -1,0 +1,26 @@
+# Private keys and board identities (made by tools/make_broadcast_key.py)
+**/broadcast_local.h
+**/vehicle_source_local.h
+**/pairing_local.h
+
+# Your own voice clips and their generated embedding (tools/pack_voice_assets.py)
+firmware/waveshare_dashboard/audio/
+firmware/waveshare_dashboard/ZD8_Waveshare_Dashboard/voice_assets.S
+
+# Your own recordings, captures and anything built from them
+recordings/
+*.ZD8
+*.zd8
+
+# Build output and caches
+build/
+.pio/
+__pycache__/
+*.py[cod]
+node_modules/
+
+# Editors and operating systems
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
