@@ -1,4 +1,4 @@
-// ZD8 LILYGO display v0.4.9, 2026-11-30, Alcy1 in white accents and on the phone. Standard 1.9-inch LILYGO T-Display-S3.
+// ZD8 LILYGO display v0.5.1, 2026-12-02, tach page (LCD start page and phone Tach tab) with Welcome and Wake animations; v0.5.1 lets the phone page show the Tach tab frame. Standard 1.9-inch LILYGO T-Display-S3.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_timer.h>
@@ -17,6 +17,7 @@
 #include "lilygo_pages.h"
 #include "lilygo_replay.h"
 #include "remote_server.h"
+#include "tach_lcd.h"
 #if !defined(CONFIG_IDF_TARGET_ESP32S3) || !defined(USER_SETUP_ID) || USER_SETUP_ID != 206
 #error "Select LilyGo T-Display-S3 and TFT_eSPI Setup206 (ST7789 parallel LCD)."
 #endif
@@ -32,6 +33,7 @@ uint16_t* framebuffer=nullptr;
 raijin::Model model;
 raijin::Receiver receiver;
 raijin::Playback playback;
+tach::Tach tachPage;
 zd8::broadcast::Cipher cipher;
 struct Incoming {Time rx;uint16_t size;uint8_t bytes[zd8::broadcast::kMax];};
 struct UsbLine {uint16_t size;char text[520];};
@@ -91,6 +93,26 @@ void receive(){
     }
   }
 }
+// Tach inputs from the display's view. Ignition = car data within the last 3 s (live, loss or stale).
+// Gear rules: blank when unknown, while the clutch holds the previous gear, and in
+// neutral above 1 km/h; P is not decoded yet. Missing values stay NaN and are not drawn.
+tach::Input tachInput(const raijin::View& v) {
+  tach::Input in;
+  in.on=v.link==raijin::Link::Live||v.link==raijin::Link::Loss||v.link==raijin::Link::Stale;
+  in.rpm=std::isfinite(v.rpm)?float(v.rpm/1000.0):NAN;
+  in.speed=std::isfinite(v.speed)?float(v.speed):NAN;
+  in.clutch=v.clutch;
+  in.oilC=std::isfinite(v.oil)?float(v.oil):NAN;
+  char g=v.gear;
+  if(g=='-'||v.dim||(g=='N'&&std::isfinite(v.speed)&&v.speed>=1.0))g=0;
+  in.gear=g;
+  return in;
+}
+void* tachAlloc(size_t n){
+  void* p=heap_caps_malloc(n,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  return p?p:heap_caps_malloc(n,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+}
+
 void selectSource(lilygo::Source source,Time now) {
   state.source=source;
   modeAt=nextFrame=now;
@@ -162,7 +184,7 @@ void report(Time now){
   portENTER_CRITICAL(&rxLock);const uint32_t lost=drops,peer=wrongPeer,len=wrongLength;portEXIT_CRITICAL(&rxLock);
   UsbLine msg{};
   const int n=snprintf(msg.text,sizeof(msg.text),
-    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.4.9 source=%s page=%s brightness=%u remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu\n",
+    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.5.1 source=%s page=%s brightness=%u remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu\n",
     (unsigned long)(boot>>32),(unsigned long)boot,(unsigned long)now,
     state.source==lilygo::Source::Demo?"DEMO":state.source==lilygo::Source::Usb?"USB_REPLAY":!ready?"RADIO_ERROR":"RADIO",
     lilygo::sourceName(state.source),lilygo::pageName(state.controls.page),unsigned(backlight),unsigned(remote_server::running),
@@ -185,6 +207,8 @@ void setup(){
   incoming=xQueueCreate(64,sizeof(Incoming));usb=xQueueCreate(32,sizeof(UsbLine));
   boot=(uint64_t(esp_random())<<32)|esp_random();
   if(incoming&&kPairConfigured)ready=begin_radio(false)&&cipher.begin(kBroadcastKey)&&esp_now_register_recv_cb(onReceive)==ESP_OK;
+  // About 1 MB of PSRAM for the tach masks; on failure the Tach page says so and the other pages still work.
+  if(tachPage.begin(tachAlloc,heap_caps_free))tachPage.welcome(clockMs());
   remote_server::begin(kRadioChannel);
   nextFrame=clockMs();
 }
@@ -208,6 +232,10 @@ void loop(){
     nextFrame+=Time(due)*50;
     if(joinScreen && remote_server::running)lilygo_ui::drawJoin(framebuffer,remote_server::network,remote_server::passphrase);
     else if(state.controls.page==lilygo::Page::Raijin)raijin::render(framebuffer,model.screen);
+    else if(state.controls.page==lilygo::Page::Tach){
+      tachPage.draw(framebuffer,tachInput(model.screen.view),now);
+      if(!tachPage.ready()){raijin::Canvas canvas(framebuffer);canvas.text("TACH: NOT ENOUGH MEMORY",160,90,12,raijin::red,raijin::Center);}
+    }
     else lilygo_ui::drawPage(framebuffer,model.screen,state.controls.page==lilygo::Page::Gear,lilygo::sourceName(state.source));
     if((joinScreen && !remote_server::running) || (!joinScreen && state.source==lilygo::Source::Gateway && !ready)){
       raijin::Canvas canvas(framebuffer);

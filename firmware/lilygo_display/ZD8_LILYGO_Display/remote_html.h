@@ -12,7 +12,7 @@ static const char kRemoteHtml[] = R"ZD8HTML(<!doctype html>
 <meta name="apple-mobile-web-app-title" content="ZD8 Remote">
 <meta name="format-detection" content="telephone=no,address=no,email=no">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; font-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; frame-src 'self'; font-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>ZD8 Display Remote</title>
 <!--
   Same-origin API used by this page (no credentials, no external resources):
@@ -114,6 +114,10 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
 /* ---------- Alcy1: the display's game screen at 320:170, as large as fits. ---------- */
 .app[data-tab="game"]{height:100vh;height:100dvh;min-height:240px}
 .game{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:6px}
+/* v0.5.0 Tach: the gauge page served at /tach, framed; loaded only while this tab is open */
+.app[data-tab="tach"]{height:100vh;height:100dvh;min-height:240px}
+.tachp{flex:1 1 auto;min-height:0;display:flex;background:#000}
+.tachp iframe{flex:1 1 auto;width:100%;min-height:0;border:0;background:#000}
 .gbox{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;transition:opacity .2s}
 .gbox.stale{opacity:.3}
 .gbox canvas{display:block;background:#000;outline:1px solid var(--edge)}
@@ -428,6 +432,10 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
         <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 15a7 7 0 0 1 14 0"/><path d="M10 15l4-5"/></svg>
         <span class="lt">Overview</span>
       </button>
+      <button type="button" id="tachTab" class="tab" role="tab" aria-selected="false" aria-controls="tachPanel" tabindex="-1">
+        <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16l6-9h9"/><path d="M6 16l5-7h6" stroke-width="1.2"/></svg>
+        <span class="lt">Tach</span>
+      </button>
       <button type="button" id="gameTab" class="tab" role="tab" aria-selected="false" aria-controls="gamePanel" tabindex="-1">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M10 1.5l2.2 6.3 6.3 2.2-6.3 2.2L10 18.5l-2.2-6.3L1.5 10l6.3-2.2z"/></svg>
         <span class="lt">Alcy1</span>
@@ -536,6 +544,11 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
     <p id="dashLive" class="sr" role="status" aria-live="polite"></p>
   </section>
 
+  <!-- ================= Tach (v0.5.0) ================= -->
+  <section id="tachPanel" class="tachp" role="tabpanel" aria-labelledby="tachTab" hidden>
+    <iframe id="tachFrame" title="Tach, as on the display" src="about:blank"></iframe>
+  </section>
+
   <!-- ================= Alcy1 ================= -->
   <section id="gamePanel" class="game" role="tabpanel" aria-labelledby="gameTab" hidden>
     <div id="gameBox" class="gbox stale">
@@ -593,6 +606,15 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
               <path d="M43 23h15" stroke-width="3"/>
             </svg>
             <span class="pt"><span class="pn">Gear</span><span class="pd">Large gear with RPM and speed</span></span>
+            <span class="ps"></span>
+          </button>
+          <button type="button" class="page" data-page="tach" aria-pressed="false" disabled>
+            <svg class="thumb" viewBox="0 0 64 34" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2">
+              <rect x=".6" y=".6" width="62.8" height="32.8"/>
+              <path d="M8 28l11-17h37" stroke-width="3"/>
+              <path d="M13 28l9-13h30" stroke-dasharray="2 1"/>
+            </svg>
+            <span class="pt"><span class="pn">Tach</span><span class="pd">Rpm bar, shift lights, gear and speed</span></span>
             <span class="ps"></span>
           </button>
           <button type="button" class="page" data-page="raijin" aria-pressed="false" disabled>
@@ -654,7 +676,7 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
 (() => {
   'use strict';
 
-  const PAGES = { overview: 'Overview', gear: 'Gear', raijin: 'Alcy1' };
+  const PAGES = { overview: 'Overview', gear: 'Gear', raijin: 'Alcy1', tach: 'Tach' };
   const SOURCES = {
     gateway: ['Car gateway', ''],
     usb: ['USB bench replay', 'note'],
@@ -684,7 +706,7 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   const NOTE_MS = 7000;
   const TAB_KEY = 'zd8.remote.tab';
   const HUD_KEY = 'zd8.remote.hud';
-  const TABS = ['dash', 'game', 'readings', 'settings'];
+  const TABS = ['dash', 'tach', 'game', 'readings', 'settings'];
 
   // Alcy1: polled only while that tab is shown, one request at a time.
   const GAME_POLL_MS = 100;       // about 10 replies a second
@@ -1007,8 +1029,8 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     dLive: $('dashLive'), gearX: $('gearX'), oilB: $('oilB'), coolB: $('coolB'), hud: $('hudBtn'),
     thrF: $('thrF'), brkF: $('brkF'), tticks: $('tticks'),
     tach: $('tachT'), rpmTrack: $('rpmTrack'), rpmFill: $('rpmFill'), rpmTicks: $('rpmTicks'),
-    tabs: { dash: $('dashTab'), game: $('gameTab'), readings: $('readingsTab'), settings: $('settingsTab') },
-    panels: { dash: $('dashPanel'), game: $('gamePanel'), readings: $('readingsPanel'), settings: $('settingsPanel') },
+    tabs: { dash: $('dashTab'), tach: $('tachTab'), game: $('gameTab'), readings: $('readingsTab'), settings: $('settingsTab') },
+    panels: { dash: $('dashPanel'), tach: $('tachPanel'), game: $('gamePanel'), readings: $('readingsPanel'), settings: $('settingsPanel') },
     rMsg: $('readMsg'), rOmit: $('readOmitted'), rAge: $('readAge'), rGroups: $('readGroups'),
     gBox: $('gameBox'), gCv: $('gameCv'), gNote: $('gameNote'),
     rLive: $('readLive'), rawBox: $('rawBox'), rawCount: $('rawCount'), rawBody: $('rawBody'), rawEmpty: $('rawEmpty'),
@@ -1613,6 +1635,9 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     try { sessionStorage.setItem(TAB_KEY, name); } catch (_) { /* storage is optional */ }
     if (focus) el.tabs[name].focus();
     if (name === 'game') startGame();
+    // The framed tach polls /api/state itself; it runs only while its tab is open.
+    const frame = $('tachFrame'), want = name === 'tach' ? '/tach?phone=1' : 'about:blank';
+    if (frame && frame.getAttribute('src') !== want) frame.setAttribute('src', want);
     if (changed) {
       window.scrollTo(0, 0);
       st.rdErr = '';

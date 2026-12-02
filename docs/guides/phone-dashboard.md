@@ -2,8 +2,8 @@
 
 The LILYGO T-Display-S3 sketch (`firmware/lilygo_display/ZD8_LILYGO_Display`) does three things:
 
-- shows the **Alcy1** shift game, Overview and Gear pages on its own 1.9-inch screen;
-- runs its own Wi-Fi network and serves a **phone dashboard** with Overview, Readings and Settings;
+- shows the **Tach** (the RS-style gauge, start page), the **Alcy1** shift game, Overview and Gear pages on its own 1.9-inch screen;
+- runs its own Wi-Fi network and serves a **phone dashboard** with Overview, Tach, Alcy1, Readings and Settings;
 - accepts a recorded drive over USB so you can test everything at a desk.
 
 Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots use test values):
@@ -29,6 +29,8 @@ Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots 
 
 ## Pages
 
+- **Tach:** the RS-style gauge from [tools/rs_gauge](../../tools/rs_gauge/), drawn as SVG on the phone
+  and fed by the display. It plays the Welcome when opened. See that folder for what each part does.
 - **Overview:** continuous 0–8,000 rpm bar (red from 7,250), RPM, gear, speed, estimated fuel, oil and
   coolant, clutch, brake and throttle. The gear stays blank in neutral and between gears, so it does not
   flash N or -- on every shift.
@@ -39,7 +41,7 @@ Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots 
   double image (one reflection from each glass surface).
 - **Readings:** every decoded value with its CAN ID and age, plus a **Raw CAN frames** list showing the
   latest payload of each ID seen. Useful for exploring the bus yourself.
-- **Settings:** choose what the LCD shows (Overview, Gear or Alcy1) and set the backlight (16 steps).
+- **Settings:** choose what the LCD shows (Tach, Overview, Gear or Alcy1) and set the backlight (16 steps).
 
 ## Replay a recording over USB (no car needed)
 
@@ -47,6 +49,10 @@ Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots 
 2. On Windows run `tools/gateway_simulator.cmd`, choose **Recorded drive over USB**, pick a `.ZD8` file
    recorded by the Waveshare dashboard, select the LILYGO's port and click **Play recording**.
 3. The phone shows **Bench**. Telemetry follows the recording's own clock.
+4. To skip ahead, use the slider under **Play recording**. Orange marks are gear changes. Set it before
+   playing to pick the start, or drag it while playing, or use **-10 s**, **+10 s**, **Previous shift** and
+   **Next shift** (jumps land 3 s before the shift). Each jump starts a fresh USB session on the display,
+   so the Alcy1 score starts again.
 
 Hold **GPIO14** for one second to switch between live gateway reception and the built-in demo. In demo mode
 BOOT steps through nine shift scenarios.

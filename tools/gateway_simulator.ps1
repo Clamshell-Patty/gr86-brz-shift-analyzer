@@ -100,8 +100,21 @@ $usbPort.Add_DropDown({
 $startReplay = Drive-Control Button 'Play recording' 20 262 180 42
 $stopReplay = Drive-Control Button 'Stop' 215 262 115 42
 $stopReplay.Enabled = $false
-$driveStatus = Drive-Control Label 'Select the port shown for your LILYGO in Arduino IDE.' 20 328 765 70
-$null = Drive-Control Label 'On the LILYGO, tap GPIO0 for the Wi-Fi details. Open the displayed address in Safari.' 20 420 760 60
+# Playback slider: pick a start point before Play, or drag while playing. Orange marks are gear changes.
+$positionText = Drive-Control Label 'Position: select a recording' 20 322 560 26
+$shiftCount = Drive-Control Label '' 585 322 190 26
+$shiftCount.TextAlign = 'TopRight'
+$timeline = Drive-Control TrackBar '' 20 348 755 45
+$timeline.TickStyle = 'None'; $timeline.Minimum = 0; $timeline.Maximum = 0
+$timeline.SmallChange = 10; $timeline.LargeChange = 100   # tenths of a second
+$marks = Drive-Control Panel '' 20 378 755 10
+$back10 = Drive-Control Button '-10 s' 20 400 85 34
+$fwd10 = Drive-Control Button '+10 s' 112 400 85 34
+$prevShift = Drive-Control Button 'Previous shift' 215 400 150 34
+$nextShift = Drive-Control Button 'Next shift' 372 400 150 34
+$null = Drive-Control Label 'Jumps land 3 s before a shift.' 535 406 245 26
+$driveStatus = Drive-Control Label 'Select the port shown for your LILYGO in Arduino IDE.' 20 458 765 62
+$null = Drive-Control Label 'On the LILYGO, tap GPIO0 for the Wi-Fi details. Open the displayed address in Safari.' 20 525 760 50
 $selectFile = New-Object System.Windows.Forms.OpenFileDialog
 $selectFile.Filter = 'Waveshare recording (*.ZD8)|*.ZD8'
 $captureDir = Join-Path $PSScriptRoot '../recordings'
@@ -110,6 +123,93 @@ $browse.Add_Click({
     if ($selectFile.ShowDialog($form) -eq 'OK') { $recording.Text = $selectFile.FileName }
 })
 $script:replayJob = $null
+$script:scanJob = $null
+$script:overview = $null
+$script:dragging = $false
+$script:settingTimeline = $false
+$shiftLeadUs = 3000000
+function Format-Time([long]$us) {
+    $s = [Math]::Max(0, $us) / 1e6
+    return ('{0}:{1:00.0}' -f [Math]::Floor($s / 60), ($s % 60))
+}
+function Timeline-Us { return [long]$timeline.Value * 100000 }
+function Set-Timeline([long]$us) {
+    $script:settingTimeline = $true
+    try { $timeline.Value = [int][Math]::Min($timeline.Maximum, [Math]::Max(0, [Math]::Floor($us / 100000))) }
+    finally { $script:settingTimeline = $false }
+    Show-Position
+}
+function Show-Position {
+    if ($script:overview) { $positionText.Text = 'Position ' + (Format-Time (Timeline-Us)) + ' of ' + (Format-Time $script:overview.DurationUs) }
+}
+function Seek-To([long]$us) {
+    if (!$script:overview) { return }
+    Set-Timeline $us
+    if ($script:replayJob) { Send-Seek }
+}
+# While the sender repositions, keep the slider where the user put it.
+$script:seekTarget = -1; $script:seekAt = [datetime]::MinValue
+function Send-Seek {
+    $script:seekTarget = Timeline-Us; $script:seekAt = [datetime]::UtcNow
+    $script:replayJob.Seek($script:seekTarget)
+}
+function Follow-Replay {
+    if (!$script:replayJob -or !$script:overview -or $script:dragging) { return }
+    $at = $script:replayJob.PositionUs
+    if ($script:seekTarget -ge 0) {
+        if ([Math]::Abs($at - $script:seekTarget) -gt 1000000 -and ([datetime]::UtcNow - $script:seekAt).TotalSeconds -lt 3) { return }
+        $script:seekTarget = -1
+    }
+    Set-Timeline $at
+}
+function Shift-Target([int]$direction) {
+    if (!$script:overview) { return $null }
+    $now = Timeline-Us
+    $targets = @($script:overview.ShiftsUs | ForEach-Object { [Math]::Max(0, $_ - $shiftLeadUs) })
+    if ($direction -gt 0) { return ($targets | Where-Object { $_ -gt $now + 500000 } | Select-Object -First 1) }
+    return ($targets | Where-Object { $_ -lt $now - 1000000 } | Select-Object -Last 1)
+}
+function Start-Scan {
+    if ($script:scanJob) { $script:scanJob.Cancel(); $script:scanJob = $null }
+    $script:overview = $null
+    $timeline.Maximum = 0; $shiftCount.Text = ''; $marks.Invalidate()
+    if (Test-Path -LiteralPath $recording.Text -PathType Leaf) {
+        $positionText.Text = 'Reading recording...'
+        $script:scanJob = [ZD8.LilygoUsbReplay+ScanJob]::Start($recording.Text)
+    } else { $positionText.Text = 'Position: select a recording' }
+}
+function Use-Overview($overview) {
+    $script:overview = $overview
+    $timeline.Maximum = [int][Math]::Max(1, [Math]::Ceiling($overview.DurationUs / 100000))
+    $shiftCount.Text = '{0} gear changes' -f $overview.ShiftsUs.Length
+    Set-Timeline 0
+    $marks.Invalidate()
+}
+$marks.Add_Paint({
+    param($sender, $e)
+    if (!$script:overview -or $script:overview.DurationUs -le 0) { return }
+    # The TrackBar thumb travels inside a margin of about 13 px on each side.
+    $left = 13; $span = $marks.Width - 26
+    $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::DarkOrange, 2)
+    try {
+        foreach ($s in $script:overview.ShiftsUs) {
+            $x = $left + [int]($span * $s / $script:overview.DurationUs)
+            $e.Graphics.DrawLine($pen, $x, 0, $x, $marks.Height)
+        }
+    } finally { $pen.Dispose() }
+})
+$recording.Add_TextChanged({ Start-Scan })
+$timeline.Add_MouseDown({ $script:dragging = $true })
+$timeline.Add_MouseUp({ $script:dragging = $false; Seek-To (Timeline-Us) })
+$timeline.Add_ValueChanged({
+    Show-Position
+    if (!$script:settingTimeline -and !$script:dragging -and $script:replayJob) { Send-Seek }
+})
+function Jump-Shift([int]$direction) { $t = Shift-Target $direction; if ($null -ne $t) { Seek-To $t } }
+$back10.Add_Click({ Seek-To ((Timeline-Us) - 10000000) })
+$fwd10.Add_Click({ Seek-To ((Timeline-Us) + 10000000) })
+$prevShift.Add_Click({ Jump-Shift -1 })
+$nextShift.Add_Click({ Jump-Shift 1 })
 function Replay-Buttons($playing) {
     $startReplay.Enabled = $browse.Enabled = $recording.Enabled = $usbPort.Enabled = !$playing
     $stopReplay.Enabled = $playing
@@ -117,7 +217,8 @@ function Replay-Buttons($playing) {
 $startReplay.Add_Click({
     if ($usbPort.Text.Trim() -notmatch '^COM[1-9][0-9]*$') { $driveStatus.Text='Select the USB port for the LILYGO.'; return }
     if (!(Test-Path -LiteralPath $recording.Text -PathType Leaf)) { $driveStatus.Text='Select an existing .ZD8 recording.'; return }
-    $script:replayJob = [ZD8.LilygoUsbReplay]::Start($usbPort.Text.Trim(),$recording.Text)
+    $from = if ($script:overview) { Timeline-Us } else { 0 }
+    $script:replayJob = [ZD8.LilygoUsbReplay]::Start($usbPort.Text.Trim(),$recording.Text,$from)
     Replay-Buttons $true
     $driveStatus.Text=$script:replayJob.Status
 })
@@ -155,7 +256,13 @@ function Controls-Line {
 $timer=New-Object System.Windows.Forms.Timer
 $timer.Interval=100
 $timer.Add_Tick({
+    if ($script:scanJob -and $script:scanJob.Done) {
+        if ($script:scanJob.Result) { Use-Overview $script:scanJob.Result }
+        elseif ($script:scanJob.Error -ne 'cancelled') { $positionText.Text = 'Cannot read recording: ' + $script:scanJob.Error }
+        $script:scanJob = $null
+    }
     if ($script:replayJob) {
+        Follow-Replay
         $driveStatus.Text=$script:replayJob.Status
         if ($script:replayJob.Done) {
             $driveStatus.Text=$script:replayJob.Status
@@ -202,19 +309,35 @@ try {
         if(!$script:links.LINK.Verified -or !$linkReport.Text.Contains('panel=1')) { throw 'AMOLED status check failed' }
         Consume-Line 'LINK' 'LINK v=0.3.4-test state=LIVE rpm=900 touch=1'
         if(!$linkReport.Text.Contains('touch=1')) { throw 'Touch UI status check failed' }
+        $fake = New-Object 'ZD8.LilygoUsbReplay+Overview'
+        $fake.DurationUs = 120000000; $fake.ShiftsUs = [long[]]@(20000000, 50000000, 90000000); $fake.Packets = 1
+        Use-Overview $fake
+        if ($timeline.Maximum -ne 1200 -or $shiftCount.Text -ne '3 gear changes') { throw 'Timeline setup failed' }
+        Jump-Shift 1; if ((Timeline-Us) -ne 17000000) { throw 'Next shift failed' }
+        Jump-Shift 1; if ((Timeline-Us) -ne 47000000) { throw 'Second next shift failed' }
+        Jump-Shift -1; if ((Timeline-Us) -ne 17000000) { throw 'Previous shift failed' }
+        Seek-To ((Timeline-Us) - 10000000); Seek-To ((Timeline-Us) - 10000000)
+        if ((Timeline-Us) -ne 0) { throw 'Seek below zero not clamped' }
+        Seek-To 999000000; if ((Timeline-Us) -ne 120000000) { throw 'Seek past end not clamped' }
+        Jump-Shift 1; if ((Timeline-Us) -ne 120000000) { throw 'Next shift past the last one moved' }
+        if ($positionText.Text -ne 'Position 2:00.0 of 2:00.0') { throw "Position text: $($positionText.Text)" }
+        Set-Timeline 47000000
         if($script:links.SIM.Port -or $script:links.LINK.Port) { throw 'Self-test opened a port' }
+        $tabs.SelectedTab=$driveTab   # preview shows the replay tab with its timeline
         $form.StartPosition='Manual'; $form.Location=New-Object System.Drawing.Point(-30000,-30000)
         $form.Show(); [System.Windows.Forms.Application]::DoEvents(); $form.PerformLayout()
         $bitmap=New-Object System.Drawing.Bitmap($form.Width,$form.Height)
         try {
             $form.DrawToBitmap($bitmap,(New-Object System.Drawing.Rectangle(0,0,$form.Width,$form.Height)))
             $preview=Join-Path $PSScriptRoot '../recordings/radio-lab-panel.png'
+            [void](New-Item -ItemType Directory -Force (Split-Path $preview))
             $bitmap.Save([System.IO.Path]::GetFullPath($preview),[System.Drawing.Imaging.ImageFormat]::Png)
         } finally { $bitmap.Dispose() }
         Write-Output 'Control panel self-test passed: sliders, modes, command and role/status handling. No ports opened.'
-    } else { $timer.Start(); [void]$form.ShowDialog() }
+    } else { Start-Scan; $timer.Start(); [void]$form.ShowDialog() }
 } finally {
     if ($script:replayJob) { $script:replayJob.Stop() }
+    if ($script:scanJob) { $script:scanJob.Cancel() }
     $selectFile.Dispose()
     $timer.Stop(); $timer.Dispose()
     Disconnect-Link 'SIM'; Disconnect-Link 'LINK'; $form.Dispose()

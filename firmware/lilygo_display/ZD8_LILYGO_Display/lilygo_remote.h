@@ -7,10 +7,10 @@
 #include "raijin_model.h"
 
 namespace lilygo {
-enum class Page { Overview, Gear, Raijin };
+enum class Page { Overview, Gear, Raijin, Tach };
 enum class Source { Gateway, Usb, Demo };
 struct Controls {
-  Page page = Page::Overview;
+  Page page = Page::Tach;   // v0.5.0: the tach is the start page
   uint8_t brightness = 12;
 };
 struct Status {
@@ -32,6 +32,7 @@ inline const char* pageName(Page page) {
   switch (page) {
     case Page::Gear: return "gear";
     case Page::Raijin: return "raijin";
+    case Page::Tach: return "tach";
     default: return "overview";
   }
 }
@@ -193,7 +194,7 @@ inline bool gameJson(const Status& state, const raijin::Screen& screen, int64_t 
 // One absolute setting per request. Retrying it produces the same result.
 inline bool setControl(Controls& controls, const char* body) {
   if (!std::strncmp(body, "page=", 5)) {
-    for (Page page : {Page::Overview, Page::Gear, Page::Raijin}) {
+    for (Page page : {Page::Overview, Page::Gear, Page::Raijin, Page::Tach}) {
       if (!std::strcmp(body + 5, pageName(page))) {
         controls.page = page;
         return true;

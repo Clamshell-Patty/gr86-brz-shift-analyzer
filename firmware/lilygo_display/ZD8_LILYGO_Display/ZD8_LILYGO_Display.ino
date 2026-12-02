@@ -1,4 +1,4 @@
-// ZD8 LILYGO display v0.4.9, 2026-11-30, Alcy1 in white accents and on the phone. LILYGO T-Display-S3 USB replay and iPhone remote.
+// ZD8 LILYGO display v0.5.1, 2026-12-02, tach page on the LCD and the phone (Tach tab), Welcome and Wake animations; the phone page now allows the Tach tab frame. LILYGO T-Display-S3 USB replay and iPhone remote.
 // Open this sketch with all its sibling files. The receiver entry points are in main.cpp.
 #include <Arduino.h>
 #include <WiFi.h>

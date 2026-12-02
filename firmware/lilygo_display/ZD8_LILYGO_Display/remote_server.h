@@ -7,6 +7,7 @@
 #include "remote_html.h"
 #include "can_replay_js.h"
 #include "barlow_fonts.h"
+#include "tach_html.h"
 
 // The IDF HTTP task can wait on a slow phone without stopping USB or panel updates.
 namespace remote_server {
@@ -72,6 +73,14 @@ inline esp_err_t index(httpd_req_t* req) {
   httpd_resp_set_hdr(req,"Cache-Control","no-store");
   httpd_resp_set_hdr(req,"X-Frame-Options","DENY");
   return httpd_resp_send(req,kRemoteHtml,sizeof(kRemoteHtml)-1);
+}
+// The phone tach (v0.5.0): the gauge SVG page, gzip-compressed, fed from /api/state by its own script.
+inline esp_err_t tachPage(httpd_req_t* req) {
+  httpd_resp_set_type(req,"text/html; charset=utf-8");
+  httpd_resp_set_hdr(req,"Content-Encoding","gzip");
+  httpd_resp_set_hdr(req,"Cache-Control","no-cache");
+  httpd_resp_set_hdr(req,"X-Frame-Options","SAMEORIGIN");
+  return httpd_resp_send(req,reinterpret_cast<const char*>(kTachHtmlGz),sizeof(kTachHtmlGz));
 }
 inline esp_err_t catalog(httpd_req_t* req) {
   httpd_resp_set_type(req,"application/javascript; charset=utf-8");
@@ -156,6 +165,7 @@ inline bool begin(uint8_t channel) {
   if (!WiFi.softAP(network,passphrase,channel,0,2)) return false;
   httpd_config_t config=HTTPD_DEFAULT_CONFIG();
   config.max_open_sockets=3;
+  config.max_uri_handlers=12;   // nine routes since v0.5.0; the IDF default is eight
   config.lru_purge_enable=true;
   config.recv_wait_timeout=2;
   config.send_wait_timeout=2;
@@ -164,7 +174,7 @@ inline bool begin(uint8_t channel) {
   const httpd_uri_t routes[]={{"/",HTTP_GET,index,nullptr},
       {"/can-replay.js",HTTP_GET,catalog,nullptr},{"/api/readings",HTTP_GET,readings,nullptr},
       {"/api/state",HTTP_GET,state,nullptr},{"/api/game",HTTP_GET,game,nullptr},
-      {"/barlow-600.ttf",HTTP_GET,font,nullptr},{"/barlow-700.ttf",HTTP_GET,font,(void*)1},{"/api/control",HTTP_POST,control,nullptr}};
+      {"/barlow-600.ttf",HTTP_GET,font,nullptr},{"/barlow-700.ttf",HTTP_GET,font,(void*)1},{"/tach",HTTP_GET,tachPage,nullptr},{"/api/control",HTTP_POST,control,nullptr}};
   for (const auto& route:routes) {
     if (httpd_register_uri_handler(server,&route)!=ESP_OK) {
       httpd_stop(server);

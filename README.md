@@ -17,6 +17,31 @@ drivers.
 
 ![Phone dashboard in landscape](docs/images/phone-landscape.png)
 
+## New: an RS-style tach
+
+I missed my RS5, so I made an RS gauge. The angled "厂" (boomerang) tachometer, redrawn from scratch,
+is now the LILYGO's start page and a **Tach** tab on the phone, with a Welcome animation at power-on and a
+Wake animation when car data starts. The red zone follows oil temperature: 4,000 rpm cold, 7,500 warm.
+Every file needed to rebuild it is in [tools/rs_gauge](tools/rs_gauge/).
+
+![RS-style tach at a 6,700 rpm redline with all five shift lights](docs/images/rs-gauge-6700.png)
+
+| Custom 4,000 rpm redline | 7,500 rpm redline (warm oil) |
+|---|---|
+| ![4,000 rpm redline](docs/images/rs-gauge-4000.png) | ![7,500 rpm redline](docs/images/rs-gauge-7500.png) |
+
+In the [demo page](tools/rs_gauge/demo.html) the redline is a setting: a fixed 6,700 like the original,
+a custom value, or the BRZ / GR86 rule. The LILYGO uses the BRZ / GR86 rule: 4,000 until the oil reaches
+80 °C, then 7,500.
+
+On the LILYGO's own 320 x 170 screen:
+
+![RS-style tach on the LILYGO LCD](docs/images/rs-gauge-lcd.png)
+
+| Phone (Welcome, then live) | Welcome on the LCD | Wake on the LCD |
+|---|---|---|
+| ![Phone tach](docs/images/rs-gauge-phone.png) | ![Welcome](docs/images/rs-gauge-welcome.png) | ![Wake](docs/images/rs-gauge-wake.png) |
+
 ## How it fits together
 
 ```text
@@ -24,7 +49,7 @@ Car CAN (ASC connector, behind glovebox)
   -> Ansix BRZ/GR86 CAN adapter
   -> ESP32 + MrDIY CAN shield, switch in R      firmware/gateway        receive-only gateway
   -> encrypted ESP-NOW broadcast
-       -> LILYGO T-Display-S3                    firmware/lilygo_display  LCD pages, Alcy1, phone dashboard over Wi-Fi
+       -> LILYGO T-Display-S3                    firmware/lilygo_display  tach, LCD pages, Alcy1, phone dashboard over Wi-Fi
        -> Waveshare 1.8" AMOLED                  firmware/waveshare_dashboard  touch pages, SD recorder
 ```
 
@@ -35,10 +60,10 @@ No OBD port and no OBD polling: the data comes from frames the car already sends
 | Folder | Contents |
 |---|---|
 | `firmware/gateway` | Receive-only gateway, v0.3.0. Listen-only CAN controller, no transmit queue. |
-| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.4.9: Alcy1 shift game on the LCD and the phone, Overview/Gear pages, phone dashboard with live readings, raw CAN frames and a HUD mirror button, USB replay. The gear stays blank in neutral and between gears, so nothing flashes during shifts. |
+| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.5.1: RS-style tach as the start page and a phone Tach tab, Alcy1 shift game on the LCD and the phone, Overview/Gear pages, phone dashboard with live readings, raw CAN frames and a HUD mirror button, USB replay with a playback slider. The gear stays blank in neutral and between gears, so nothing flashes during shifts. |
 | `firmware/waveshare_dashboard` | Waveshare AMOLED dashboard, v0.3.7: eight swipe pages, microSD recorder with board IMU. Ships silent: voice clips are not included. |
 | `simulator` | **LAB ONLY** LILYGO radio simulator, v0.3.2, for testing displays at a desk. Never connect it to a car. |
-| `tools` | Key generation, recording reader, USB replay panel, passive-CAN source check, and offline HTML tools: Clutch Club, the Alcy1 shift game and a CAN replay viewer. |
+| `tools` | Key generation, recording reader, USB replay panel with a seek slider and shift jumps, the [RS-style tach generator](tools/rs_gauge/), passive-CAN source check, and offline HTML tools: Clutch Club, the Alcy1 shift game and a CAN replay viewer. |
 | `docs` | [CAN signals](docs/can-signals.md), [hardware](docs/hardware.md), guides and analysis. |
 
 ## Getting started
@@ -84,7 +109,7 @@ Base CAN decoding builds on [timurrrr/ft86](https://github.com/timurrrr/ft86) an
 [RaceChronoDiyBleDevice](https://github.com/timurrrr/RaceChronoDiyBleDevice). Third-party code and assets
 are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Not affiliated with Subaru, Toyota, LILYGO, Waveshare, MrDIY or Ansix Auto. Use at your own risk.
+Not affiliated with Subaru, Toyota, Audi, LILYGO, Waveshare, MrDIY or Ansix Auto. Use at your own risk.
 
 ## License
 
