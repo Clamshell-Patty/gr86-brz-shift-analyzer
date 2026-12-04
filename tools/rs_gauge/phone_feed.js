@@ -19,7 +19,10 @@
         failures = 0;
         const on = s.link === 'live' || s.link === 'loss' || s.link === 'stale';
         if ($('ign').checked !== on) { $('ign').checked = on; $('ign').dispatchEvent(new Event('input')); $('ign').dispatchEvent(new Event('change')); }
-        put('oil', t.oilC == null ? 20 : t.oilC);
+        // oil and rpm are written quietly and the gauge redraws once per sample, not once per changed field
+        let redraw = false;
+        const quiet = (id, v) => { const e = $(id); if (String(e.value) !== String(v)) { e.value = v; redraw = true; } };
+        quiet('oil', t.oilC == null ? 20 : Math.round(t.oilC));   // the sliders' own steps, so an unchanged value never redraws
         if (!suActive) {
           const kmh = t.speedKmh, clutch = t.clutch === true;
           let gear = t.gear == null ? '' : String(t.gear);
@@ -28,12 +31,13 @@
           $('clutch').checked = clutch;
           $('ro').checked = !on || kmh != null;
           scripted = true;
-          put('rpm', t.rpm == null ? 0 : t.rpm);
+          quiet('rpm', t.rpm == null ? 0 : Math.round(t.rpm / 10) * 10);
           put('spd', kmh == null ? 0 : Math.round(kmh));
           $('gear').value = gear;
           scripted = false;
           ro();
         }
+        if (redraw) $('rpm').dispatchEvent(new Event('input'));
       } catch (_) {
         if (++failures === 20) { $('ign').checked = false; $('ign').dispatchEvent(new Event('input')); $('ign').dispatchEvent(new Event('change')); }
       }
@@ -41,4 +45,6 @@
     };
     setInterval(feed, 100);
     start(0);   // the Welcome on opening the page
+    // draw the Welcome's first frame (black) now, then show the gauge, so it never flashes at full size
+    startAt(0); document.body.classList.remove('boot');
   }

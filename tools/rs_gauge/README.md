@@ -61,7 +61,7 @@ constants near the top of `gen.py` and `live.py`.
 
 ## Rebuild
 
-Needs Python 3 with `numpy`, `Pillow` and `fontTools`. The LCD step also needs Windows with Microsoft Edge.
+Needs Python 3 with `numpy`, `scipy`, `Pillow` and `fontTools`. The LCD step also needs Windows with Microsoft Edge.
 
 ```text
 cd tools/rs_gauge

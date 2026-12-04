@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### LILYGO v0.5.12 and a shift light bench test
+
+- LILYGO display v0.5.12: the phone opens straight into a landscape **cluster** at http://192.168.4.1
+  (tap the left third for the next page: Overview, Tach, Alcy1, Readings; the right third for the menu with
+  Full screen, HUD mirror and the display settings). The old tabbed dashboard is at `/remote`.
+- Faster phone updates: the display pushes each new reading over a WebSocket as soon as it arrives, with
+  polling as the fallback. Gateway packets are handled on the second core, beside the radio. Measured on a
+  bench with an Android phone: about 13 ms from the gateway to the phone page (it was about 85 ms).
+- RS-style tach: thinner rail (14.0), the white rpm bar covers the shift lights, a fainter shift ghost with a
+  thin outline, and the phone page no longer flashes the full-size gauge while it loads.
+- Shift light bench test: a brightness knob on GPIO1 that sets both the LCD and the LED brightness, and a
+  looping 10-LED APA102 demo, both in phone Settings. [Wiring guide](docs/guides/shift-light-breadboard.md)
+  with a breadboard drawing, parts and step-by-step checks.
+- `tools/phone-cluster.html`: the source of the phone cluster page.
+
 ### RS-style tach (I missed my RS5, so I made an RS gauge)
 
 - LILYGO display v0.5.1: the RS-style "厂" tach as the LCD start page and as a phone **Tach** tab

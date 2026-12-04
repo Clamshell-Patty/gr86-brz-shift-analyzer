@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no,address=no,email=no">
+<title>ZD8 Phone Cluster</title>
+<!--
+  Landscape phone cluster for the LILYGO phone page.
+  Target: Huawei P20 lite, 2280 x 1080 at 3x = 760 x 360 CSS px. Square corners; the notch is ignored.
+
+  Controls (taps only, no swipes; landscape is the primary layout):
+    tap the left third    next page (Overview, Tach, Alcy1, Readings, then Overview again)
+    tap the right third   menu: Return, Full screen, HUD mirror, sharpness, debug and the display settings
+    the middle third      does nothing on Overview; on framed pages it reaches the page (Readings scrolls there)
+    keys: Right/Left arrows page, M menu, Esc close, F full screen, D debug
+
+  Data: ?src=demo (default when opened as a file) runs a built-in drive;
+        ?src=api takes the /ws push (v0.5.9) and polls GET /api/state while the push is down
+        (same JSON as remote.html); ?poll turns the push off.
+  Firmware (LILYGO v0.5.6): this is the phone's home page, served at /. Tach frames /tach?phone=1;
+  Alcy1, Readings and the menu's display settings frame /remote?view=game|readings|settings, the
+  remote page without its tab bar. A framed page loads only while it is shown, and the Overview
+  polling pauses while another page or the menu is open. /remote is still the full tabbed remote;
+  its Overview tab frames this page with ?embed=1 (Overview only, menu without display settings).
+  Speed rules: the rpm gauge is one canvas. Its static parts and the filled bar are
+  pre-drawn once per size or redline; a frame is two image copies plus the shift
+  marks, drawn only when something changed. Speed, gear and pedals update with each
+  sample; oil, coolant and fuel once a second. Missing data shows "--", never 0.
+-->
+<style>
+:root{
+  --bg:#000;--ink:#fff;--dim:#8B8F96;--grid:#26292B;--yel:#FFD500;--grn:#3DDC84;--red:#E0323C;--ice:#7FD4FF;
+  --num:"DIN Alternate","DIN Condensed","SF Pro Display",Roboto,-apple-system,"Helvetica Neue",system-ui,sans-serif;
+  --cond:"Avenir Next Condensed","Arial Narrow","Roboto Condensed",Roboto,system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%;background:#000;color:var(--ink);overflow:hidden;overscroll-behavior:none}
+body{font:14px/1.2 var(--cond);-webkit-font-smoothing:antialiased;touch-action:none;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+
+/* Pages stack; only one is displayed. */
+.page{position:fixed;inset:0;background:#000}
+#probe{position:fixed;left:0;top:0;right:auto;bottom:auto;width:auto;font-size:100px;visibility:hidden;transform:none}
+
+/* ---------- Overview: square grid, 1 px lines, black tiles ---------- */
+/* Column and row sizes are set in whole pixels by layout(), so every 1 px line stays sharp. */
+.ov{display:grid;gap:1px;background:var(--grid);height:100%;
+  grid-template-areas:"tach tach tach tach tach tach" "rpm rpm rpm gear spd fuel" "clu brk thr gear oil cool"}
+.ov.hud{transform:scaleX(-1)}
+.t{position:relative;background:#000;overflow:hidden;contain:strict;min-width:0;min-height:0}
+.lb{position:absolute;left:8px;top:5px;font:600 11px/1 var(--cond);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);white-space:nowrap;z-index:1}
+.lb b{font-weight:600;color:inherit;margin-left:6px}
+.v{position:absolute;right:8px;bottom:0;font-family:var(--num);font-weight:700;line-height:1;
+  letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap;transform:skewX(-7deg);z-index:1}
+.nd .v{color:var(--dim)}
+#tachT{grid-area:tach}
+#tachC{position:absolute;inset:0;width:100%;height:100%;display:block}
+#rpmT{grid-area:rpm}#spdT{grid-area:spd}#fuelT{grid-area:fuel}
+#oilT{grid-area:oil}#coolT{grid-area:cool}
+#cluT{grid-area:clu}#brkT{grid-area:brk}#thrT{grid-area:thr}
+#gearT{grid-area:gear}
+#gearT .v{right:auto;left:50%;transform:translateX(-50%) skewX(-7deg)}
+#gearT.rev .v{color:var(--ice)}
+/* Link indicators under the gear: tiny words, colour only, no boxes. */
+.lk{position:absolute;left:0;right:0;bottom:6px;display:flex;justify-content:center;gap:10px;
+  font:700 9px/1 var(--cond);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);z-index:1}
+.lk .ok{color:var(--grn)}.lk .warn{color:var(--yel)}.lk .bad{color:var(--red)}
+/* Pedals: the whole tile fills from the bottom (compositor-only transform). */
+.fill{position:absolute;inset:0;transform-origin:50% 100%;transform:scaleY(0);will-change:transform}
+#thrT .fill{background:#1F6B3B}
+#brkT .fill{background:#7A1F26}
+#cluT .fill{background:#6B5A10;transform:scaleY(1);opacity:0}
+#cluT.down .fill{opacity:1}
+/* Temperatures: band shown by the number's colour. */
+.cold{background:#1D4E86}
+.warm{background:#806600}
+.hot{background:#8A1A22}
+.cold .lb,.warm .lb,.hot .lb{color:rgba(255,255,255,.8)}
+
+/* ---------- Placeholder pages ---------- */
+.ph{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;height:100%;
+  font:600 14px/1.4 var(--cond);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);text-align:center}
+.ph h2{font:700 28px/1 var(--cond);color:var(--ink)}
+
+/* Framed pages (firmware): Tach, Alcy1, Readings. */
+.page iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+.page.hud iframe{transform:scaleX(-1)}
+
+/* Tap zones: the left third changes page, the right third opens the menu. The middle third is
+   left to the page below, so Readings can scroll there. */
+.zone{position:fixed;top:0;bottom:0;width:33.34%;z-index:4;-webkit-tap-highlight-color:transparent}
+#zl{left:0}
+#zr{right:0}
+/* Page name, shown briefly after a page change. */
+.pg{position:fixed;left:8px;bottom:8px;z-index:5;padding:4px 7px;background:rgba(0,0,0,.85);border:1px solid var(--grid);
+  font:700 11px/1 var(--cond);letter-spacing:.14em;text-transform:uppercase;color:var(--ink);
+  opacity:0;transition:opacity .3s;pointer-events:none}
+.pg.on{opacity:1}
+
+/* ---------- Menu (tap the right third) ---------- */
+/* Landscape: controls on the left, the display settings on the right. Portrait: stacked. */
+.menu{position:fixed;inset:0;z-index:9;background:#050606;display:flex;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.mcol{flex:0 0 250px;display:flex;flex-direction:column;gap:8px;padding:10px 12px;overflow-y:auto;border-right:1px solid var(--grid)}
+.mset{flex:1 1 auto;min-width:0;min-height:0;position:relative;background:#000}
+.mset iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+.mset .note{padding:16px}
+@media (orientation:portrait){
+  .menu{flex-direction:column}
+  .mcol{flex:none;border-right:0;border-bottom:1px solid var(--grid)}
+}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;border-bottom:1px solid #1A1D1C}
+.row span{font:600 14px/1.2 var(--cond);letter-spacing:.08em;text-transform:uppercase}
+.seg{display:flex;gap:1px;background:var(--grid);border:1px solid var(--grid)}
+.seg button,.btn{font:700 11px/1 var(--cond);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);
+  background:#000;border:0;padding:10px 9px;min-width:40px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#000}
+.btn{border:1px solid var(--grid);color:var(--ink);width:100%;padding:12px;font-size:12px}
+.btn.ret{border-color:var(--yel);color:var(--yel)}
+.note{font:500 11px/1.35 var(--cond);color:var(--dim);letter-spacing:.04em}
+
+/* ---------- Debug overlay ---------- */
+#dbg{position:fixed;left:4px;top:4px;z-index:7;padding:4px 6px;background:rgba(0,0,0,.75);
+  font:600 10px/1.35 ui-monospace,Consolas,monospace;color:var(--grn);white-space:pre;pointer-events:none}
+</style>
+</head>
+<body>
+
+<section class="page" id="pOverview" aria-label="Overview">
+  <div class="ov" id="ov">
+    <div class="t nd" id="tachT" aria-hidden="true"><canvas id="tachC"></canvas></div>
+    <div class="t nd" id="rpmT"><span class="lb">Engine rpm</span><span class="v" id="rpmV">--</span></div>
+    <div class="t nd" id="gearT"><span class="lb">Gear</span><span class="v" id="gearV">--</span>
+      <div class="lk"><span id="lkPhone">Phone --</span><span id="lkCar">Car --</span><span id="lkSrc">--</span></div></div>
+    <div class="t nd" id="spdT"><span class="lb">Speed km/h</span><span class="v" id="spdV">--</span></div>
+    <div class="t nd" id="fuelT"><span class="lb">Fuel est. L</span><span class="v" id="fuelV">--</span></div>
+    <div class="t nd" id="cluT"><div class="fill"></div><span class="lb">Clutch</span><span class="v" id="cluV">--</span></div>
+    <div class="t nd" id="brkT"><div class="fill" id="brkF"></div><span class="lb">Brake kPa</span><span class="v" id="brkV">--</span></div>
+    <div class="t nd" id="thrT"><div class="fill" id="thrF"></div><span class="lb">Throttle %</span><span class="v" id="thrV">--</span></div>
+    <div class="t nd" id="oilT"><span class="lb">Oil °C</span><span class="v" id="oilV">--</span></div>
+    <div class="t nd" id="coolT"><span class="lb">Coolant °C</span><span class="v" id="coolV">--</span></div>
+  </div>
+</section>
+<section class="page" id="pTach" data-src="/tach?phone=1" aria-label="Tach" hidden><div class="ph"><h2>Tach</h2>Shown when the display serves this page.</div></section>
+<section class="page" id="pAlcy1" data-src="/remote?view=game" aria-label="Alcy1" hidden><div class="ph"><h2>Alcy1</h2>Shown when the display serves this page.</div></section>
+<section class="page" id="pReadings" data-src="/remote?view=readings" aria-label="Readings" hidden><div class="ph"><h2>Readings</h2>Shown when the display serves this page.</div></section>
+
+<div class="zone" id="zl" aria-label="Next page" role="button"></div>
+<div class="zone" id="zr" aria-label="Menu" role="button"></div>
+<div class="pg" id="pg"></div>
+
+<div class="menu" id="menu" role="dialog" aria-label="Menu" hidden>
+  <div class="mcol">
+    <button class="btn ret" id="retBtn" type="button">Return</button>
+    <button class="btn" id="fsBtn" type="button">Full screen</button>
+    <div class="row"><span>HUD mirror</span><div class="seg" data-k="hud"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="row"><span>Sharpness</span><div class="seg" data-k="sharp"><button data-v="high">High</button><button data-v="fast">Fast</button></div></div>
+    <div class="row"><span>Debug</span><div class="seg" data-k="debug"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <p class="note" id="menuNote">Tap the left third of the screen for the next page, the right third for this menu.</p>
+  </div>
+  <div class="mset" id="mset"><p class="note" id="msetNote">Display settings (LCD page, brightness, shift light test) appear here when the display serves this page.</p></div>
+</div>
+
+<div id="dbg" hidden></div>
+<span class="v" id="probe" aria-hidden="true"></span>
+
+<script>
+(function () {
+'use strict';
+const $ = (id) => document.getElementById(id);
+
+// ---------- Car constants (BRZ / GR86 manual, same as the RS gauge) ----------
+const RPM_MAX = 8000;
+const REDLINE_WARM = 7500, REDLINE_COLD = 4000, WARM_OIL_C = 80;   // red zone follows oil temperature
+const YEL_BELOW = 1250;                                           // yellow zone starts this far below the redline
+const RPM_PER_KMH = [0, 128.9, 77.5, 54.5, 42.9, 35.3, 35.3 * 0.767];
+const SM = { fadeMs: 600, minKmh: 5, nextOp: 0.2, clutchOp: 0.75, ghostFill: 0.14, ghostLine: 0.85,
+  white: '#ffffff', yellow: '#f0c800', red: '#ff2a1c', up: '#2fb8ff', yellowAt: 4000, redAt: 6500 };
+// Oil and coolant box colour: blue below 80 °C, none 80 to 110, yellow 110 to 120, red above 120.
+const TEMP_COLD = 80, TEMP_WARM = 110, TEMP_HOT = 120;
+const FUEL_MAX_L = 50, BRAKE_FULL_KPA = 7500;
+const HOLD_MS = 1500;          // no valid sample this long: blank everything
+const SLOW_MS = 1000;          // oil, coolant, fuel refresh
+const API_MIN_GAP_MS = 20;     // back-to-back polling, at most 50 requests a second (v0.5.8; was 40 ms)
+const API_TIMEOUT_MS = 1500;
+const PUSH_STALE_MS = 1000;    // v0.5.9 push: no message this long means the push is down (20 a second normally)
+const PUSH_RETRY_MS = 3000;
+const PUSH_PING_MS = 1000;
+const q0 = new URLSearchParams(location.search);
+const EMBED = q0.get('embed') === '1';   // framed by the remote's Overview tab
+const PAGES = EMBED ? ['pOverview'] : ['pOverview', 'pTach', 'pAlcy1', 'pReadings'];
+
+const q = q0;
+const NAMES = { pOverview: 'Overview', pTach: 'Tach', pAlcy1: 'Alcy1', pReadings: 'Readings' };
+const SRC = q.get('src') || (/^https?:$/.test(location.protocol) && location.hostname !== 'claude.ai' ? 'api' : 'demo');
+const PUSH_ON = SRC === 'api' && 'WebSocket' in window && !q.has('poll');
+
+// ---------- Settings (remembered on this phone) ----------
+const DEF = { hud: '0', sharp: 'high', debug: q.get('debug') === '1' ? '1' : '0' };
+const cfg = Object.assign({}, DEF);
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('zd8cluster') || '{}')); } catch (_) {}
+if (q.has('debug')) cfg.debug = q.get('debug') === '1' ? '1' : '0';
+function saveCfg() { try { localStorage.setItem('zd8cluster', JSON.stringify(cfg)); } catch (_) {} }
+
+// ---------- State ----------
+// tel: newest sample. Fields are a number/string/boolean or null, never a stand-in 0.
+const st = {
+  tel: null, telAt: 0, conn: SRC === 'demo' ? 'ok' : 'connecting', link: null, source: null,
+  page: 0, dirty: true, raf: 0,
+  sm: { mark: null, clutch: false, relT: null, from: 0 },
+};
+const dbg = { frames: 0, drawMs: 0, drawMax: 0, samples: 0, ageMs: 0, rtt: 0, t0: performance.now() };
+
+// ---------- Elements ----------
+const T = {};
+['tach', 'rpm', 'gear', 'spd', 'fuel', 'clu', 'brk', 'thr', 'oil', 'cool'].forEach((k) => { T[k] = $(k + 'T'); });
+const V = { rpm: $('rpmV'), gear: $('gearV'), spd: $('spdV'), fuel: $('fuelV'), clu: $('cluV'), brk: $('brkV'), thr: $('thrV'), oil: $('oilV'), cool: $('coolV') };
+const canvas = $('tachC'), ctx = canvas.getContext('2d', { alpha: false });
+function setText(n, s) { if (n.textContent !== s) n.textContent = s; }
+function setCls(n, c, on) { if (n.classList.contains(c) !== on) n.classList.toggle(c, on); }
+
+// ---------- Text sizing: once per resize, never per frame ----------
+// Widths are measured with the phone's own font (a hidden probe), so nothing is clipped.
+const CAP = 20;        // caption band at the top of a tile
+const LINK = 20;       // link row at the bottom of the gear tile
+const K = .8;          // share of the free height the digits fill
+const CAPR = .72;      // digit height / font size
+const PADX = 22;       // side margins plus the italic overhang
+const SAMPLE = { rpm: '8888', spd: '888', fuel: '888', oil: '888', cool: '888', brk: '8888', thr: '888', clu: 'DOWN', gear: '8' };
+function ratio(text) { const p = $('probe'); p.textContent = text; return p.getBoundingClientRect().width / 100; }
+function place(k, px, h, below) {
+  V[k].style.fontSize = Math.max(10, px).toFixed(1) + 'px';
+  V[k].style.bottom = (below + Math.max(2, (h - px * CAPR) / 2 - px * .06)).toFixed(1) + 'px';
+}
+function sizeFor(k, w, h) { return Math.min((h - CAP) * K / CAPR, (w - PADX) / ratio(SAMPLE[k])); }
+// Grid in whole pixels. Speed, fuel, oil and coolant share one size, each box three digits
+// wide; the left block (rpm over three pedals) is as wide as the right block, so the gear
+// column sits in the middle of the screen.
+function grid() {
+  const W = innerWidth, H = innerHeight;
+  const gh = Math.round(H * .40), rest = H - gh - 2, ra = Math.floor(rest / 2), rb = rest - ra;
+  const r3 = ratio('888');
+  let F = (Math.min(ra, rb) - CAP) * K / CAPR;
+  let w3 = Math.ceil(F * r3 + PADX), side = 2 * w3 + 1;
+  const gearMin = Math.round(W * .2);
+  if (W - 2 * side - 2 < gearMin) { side = Math.floor((W - gearMin - 2) / 2); w3 = Math.floor((side - 1) / 2); F = (w3 - PADX) / r3; }
+  const gearW = W - 2 * side - 2;
+  const q1 = Math.floor((side - 1) / 2), q2 = side - 1 - q1;
+  const p = Math.floor((side - 2) / 3), p3 = side - 2 - 2 * p;
+  const ov = $('ov');
+  ov.style.gridTemplateColumns = [p, p, p3, gearW, q1, q2].map((x) => x + 'px').join(' ');
+  ov.style.gridTemplateRows = [gh, ra, rb].map((x) => x + 'px').join(' ');
+  ['spd', 'fuel'].forEach((k) => place(k, F, ra - CAP, 0));
+  ['oil', 'cool'].forEach((k) => place(k, F, rb - CAP, 0));
+  place('rpm', sizeFor('rpm', side, ra), ra - CAP, 0);
+  place('brk', sizeFor('brk', p, rb), rb - CAP, 0);
+  place('thr', sizeFor('thr', p, rb), rb - CAP, 0);
+  place('clu', sizeFor('clu', p, rb), rb - CAP, 0);
+  const gH = ra + rb + 1 - LINK;
+  place('gear', sizeFor('gear', gearW, gH), gH - CAP, LINK);
+}
+
+// ---------- RPM gauge: pre-drawn layers ----------
+const TRACK_M = 6;   // black space around the rpm bar, CSS px
+const BAR_EDGE = '#8B8F96';   // 1 px border just outside the bar, as thin as the grid lines
+const LINE = 1;               // border and tick width, CSS px (same as the grid lines)
+let G = null;   // {w, h, dpr, base, fill, redline}
+function redlineFor(oil) { return oil !== null && oil >= WARM_OIL_C ? REDLINE_WARM : REDLINE_COLD; }
+function layer(w, h, dpr) { const c = document.createElement('canvas'); c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); return [c, x]; }
+function drawScale(x, w, h, ink, numInk) {
+  // ticks at top and bottom edge, big numbers 1..7 in the middle (no second small scale)
+  x.fillStyle = ink;
+  for (let r = 500; r < RPM_MAX; r += 500) {
+    const px = Math.round(r / RPM_MAX * w), major = r % 1000 === 0, l = h * (major ? .16 : .09);
+    x.fillRect(px, 0, LINE, l); x.fillRect(px, h - l, LINE, l);
+  }
+  x.fillStyle = numInk;
+  x.font = 'italic 700 ' + Math.round(h * .21) + 'px ' + getComputedStyle(document.body).getPropertyValue('--num');
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (let d = 1; d <= 7; d++) x.fillText(String(d), d * 1000 / RPM_MAX * w, h * .52);
+}
+function buildGauge(redline) {
+  // The bar (0 to 8,000 rpm) is inset by TRACK_M on every side, so black space surrounds it.
+  // After this, ctx draws in bar coordinates: (0, 0) is the bar's top-left corner.
+  const r = T.tach.getBoundingClientRect();
+  const cw = Math.max(30, Math.round(r.width)), ch = Math.max(30, Math.round(r.height));
+  const w = cw - 2 * TRACK_M, h = ch - 2 * TRACK_M;
+  const dpr = Math.min(window.devicePixelRatio || 1, cfg.sharp === 'fast' ? 1.5 : 3);
+  canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, TRACK_M * dpr, TRACK_M * dpr);
+  const yel = (redline - YEL_BELOW) / RPM_MAX * w, red = redline / RPM_MAX * w;
+  // base: black track, dim zones, white ticks and numbers
+  const [b, bx] = layer(w, h, dpr);
+  bx.fillStyle = '#000'; bx.fillRect(0, 0, w, h);   // empty part of the bar: black
+  bx.fillStyle = '#2E2A0C'; bx.fillRect(yel, 0, red - yel, h);
+  bx.fillStyle = '#3A1216'; bx.fillRect(red, 0, w - red, h);
+  drawScale(bx, w, h, '#6A6E72', '#FFFFFF');
+  // fill: the lit bar with black ticks and numbers, copied up to the rpm each frame
+  const [f, fx] = layer(w, h, dpr);
+  fx.fillStyle = '#FFFFFF'; fx.fillRect(0, 0, yel, h);
+  fx.fillStyle = '#FFD500'; fx.fillRect(yel, 0, red - yel, h);
+  fx.fillStyle = '#E0323C'; fx.fillRect(red, 0, w - red, h);
+  drawScale(fx, w, h, 'rgba(0,0,0,.55)', '#000000');
+  // no data: hatched track
+  const [n, nx] = layer(w, h, dpr);
+  nx.drawImage(b, 0, 0, w, h);
+  nx.strokeStyle = 'rgba(255,255,255,.06)'; nx.lineWidth = 2;
+  for (let i = -h; i < w; i += 8) { nx.beginPath(); nx.moveTo(i, h); nx.lineTo(i + h, 0); nx.stroke(); }
+  G = { w: w, h: h, cw: cw, ch: ch, dpr: dpr, base: b, fill: f, nd: n, redline: redline };
+}
+
+// ---------- Shift marks (same behaviour as the RS gauge) ----------
+// Clutch pressed: a mark at that rpm. Rpm below it (upshift drop): a faint ghost with a white
+// outline between rpm and mark. Rpm above it (blip): the mark turns black on the bar.
+// Clutch released: mark and ghost fade over 600 ms. Gear lines at each gear's rpm for the
+// current speed: the next downshift always, faint; with the clutch in, every gear with its number.
+function updateMarks(t, now) {
+  const s = st.sm;
+  const clutch = t && t.clutch === true, rpm = t ? t.rpm : null, g = t && /^[1-6]$/.test(t.gear || '') ? +t.gear : 0;
+  if (clutch && !s.clutch && rpm !== null) { s.mark = rpm; s.relT = null; s.from = g || s.from; }
+  if (!clutch && s.clutch) s.relT = now;
+  if (!clutch && g) s.from = g;
+  s.clutch = clutch;
+  s.a = 1;
+  if (s.relT !== null) { s.a = 1 - (now - s.relT) / SM.fadeMs; if (s.a <= 0) { s.mark = null; s.relT = null; s.a = 0; } }
+  return s.relT !== null;   // still fading: needs another frame
+}
+function downCol(r) { return r > SM.redAt ? SM.red : r > SM.yellowAt ? SM.yellow : SM.white; }
+function drawMarks(t, xr) {
+  const s = st.sm, w = G.w, h = G.h, X = (r) => r / RPM_MAX * w;
+  if (!t || t.rpm === null) return;
+  if (s.mark !== null) {
+    const xm = X(s.mark);
+    ctx.globalAlpha = s.a;
+    if (t.rpm < s.mark) {               // ghost of the drop: faint fill, white outline
+      ctx.fillStyle = 'rgba(255,255,255,' + SM.ghostFill + ')'; ctx.fillRect(xr, 0, xm - xr, h);
+      ctx.strokeStyle = 'rgba(255,255,255,' + SM.ghostLine + ')'; ctx.lineWidth = 1.5;
+      ctx.strokeRect(xr + .75, .75, xm - xr - 1.5, h - 1.5);
+    }
+    ctx.fillStyle = t.rpm > s.mark ? '#000' : '#fff';
+    ctx.fillRect(xm - 1.5, 0, 3, h);
+    ctx.globalAlpha = 1;
+  }
+  const kmh = t.speedKmh, g0 = s.clutch ? s.from : (/^[1-6]$/.test(t.gear || '') ? +t.gear : 0);
+  if (!g0 || kmh === null || kmh < SM.minKmh) return;
+  ctx.font = '700 ' + Math.round(h * .17) + 'px ' + 'Roboto,system-ui,sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+  for (let g = 1; g <= 6; g++) {
+    if (g === g0 || !(s.clutch || g === g0 - 1)) continue;
+    const r = kmh * RPM_PER_KMH[g];
+    if (r < 300 || r > RPM_MAX) continue;
+    const x = X(r), col = x < xr ? '#000' : g < g0 ? downCol(r) : SM.up;   // under the lit bar: black, like the mark
+    ctx.globalAlpha = s.clutch ? SM.clutchOp : SM.nextOp;
+    ctx.fillStyle = col; ctx.fillRect(x - 1, 0, 2, h);
+    if (s.clutch) ctx.fillText(String(g), x + 4, h - 3);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- Frame: only when something changed ----------
+function live() {
+  if (st.tel && (st.conn === 'offline' || performance.now() - st.telAt > HOLD_MS)) st.tel = null;
+  return st.tel;
+}
+function draw(now) {
+  st.raf = 0;
+  if (st.page !== 0) return;
+  const t0 = performance.now();
+  const t = live();
+  const fading = updateMarks(t, now);
+  const rl = redlineFor(slow.oil);
+  if (!G || G.redline !== rl) buildGauge(rl);
+  const rpm = t ? t.rpm : null;
+  const dp = G.dpr;
+  ctx.fillStyle = '#000'; ctx.fillRect(-TRACK_M, -TRACK_M, G.cw, G.ch);   // margin stays black (gear labels can reach it)
+  if (rpm === null) {
+    ctx.drawImage(G.nd, 0, 0, G.w, G.h);
+  } else {
+    ctx.drawImage(G.base, 0, 0, G.w, G.h);
+    const xr = Math.max(0, Math.min(G.w, rpm / RPM_MAX * G.w));
+    if (xr >= 1 / dp) ctx.drawImage(G.fill, 0, 0, xr * dp, G.h * dp, 0, 0, xr, G.h);
+    drawMarks(t, xr);
+  }
+  // Full border around the bar, just outside it, so it never covers the fill.
+  ctx.strokeStyle = BAR_EDGE; ctx.lineWidth = LINE; ctx.strokeRect(-LINE / 2, -LINE / 2, G.w + LINE, G.h + LINE);
+  setCls(T.tach, 'nd', rpm === null);
+  fast(t);
+  const ms = performance.now() - t0;
+  dbg.frames++; dbg.drawMs += ms; if (ms > dbg.drawMax) dbg.drawMax = ms;
+  if (fading) kick();
+}
+function kick() { if (!st.raf && st.page === 0) st.raf = requestAnimationFrame(draw); }
+
+// ---------- Fast fields: every sample ----------
+const fmt = (x) => String(Math.round(x) === 0 ? 0 : Math.round(x));
+function val(tile, node, text) { setCls(tile, 'nd', text === null); setText(node, text === null ? '--' : text); }
+function fillTo(node, frac) {
+  const s = frac === null ? 'scaleY(0)' : 'scaleY(' + Math.max(0, Math.min(1, frac)).toFixed(3) + ')';
+  if (node.dataset.s !== s) { node.dataset.s = s; node.style.transform = s; }
+}
+function fast(t) {
+  const g = (k) => (t ? t[k] : null);
+  const rpm = g('rpm'); val(T.rpm, V.rpm, rpm === null ? null : fmt(rpm));
+  const spd = g('speedKmh'); val(T.spd, V.spd, spd === null ? null : fmt(spd));
+  // Neutral and the gap between gears stay blank while data is live (no flashing during shifts).
+  const gr = g('gear');
+  if (t && (gr === null || gr === 'N')) { setCls(T.gear, 'nd', false); setText(V.gear, ''); }
+  else val(T.gear, V.gear, gr);
+  setCls(T.gear, 'rev', gr === 'R');
+  const thr = g('throttlePct'); val(T.thr, V.thr, thr === null ? null : fmt(thr)); fillTo($('thrF'), thr === null ? null : thr / 100);
+  const brk = g('brakeKpa'); val(T.brk, V.brk, brk === null ? null : fmt(brk)); fillTo($('brkF'), brk === null ? null : brk / BRAKE_FULL_KPA);
+  const clu = g('clutch'); val(T.clu, V.clu, clu === null ? null : (clu ? 'DOWN' : 'UP')); setCls(T.clu, 'down', clu === true);
+}
+
+// ---------- Slow fields: once a second ----------
+const slow = { oil: null };
+function band(x) { return x < TEMP_COLD ? 'cold' : x < TEMP_WARM ? '' : x <= TEMP_HOT ? 'warm' : 'hot'; }
+function temp(tile, node, x) {
+  const b = x === null ? '' : band(x);
+  ['cold', 'warm', 'hot'].forEach((c) => setCls(tile, c, c === b));
+  val(tile, node, x === null ? null : fmt(x));
+}
+function slowTick() {
+  const t = live(), g = (k) => (t ? t[k] : null);
+  slow.oil = g('oilC');
+  temp(T.oil, V.oil, slow.oil);
+  temp(T.cool, V.cool, g('coolantC'));
+  const f = g('fuelLitres'); val(T.fuel, V.fuel, f === null ? null : fmt(f));   // whole litres: the box holds three digits
+  links();
+  if (!t) kick();   // blank the fast fields too
+  if (G && G.redline !== redlineFor(slow.oil)) kick();
+}
+const LINK_TXT = { waiting: ['Car wait', 'warn'], live: ['Car live', 'ok'], loss: ['Car loss', 'warn'], stale: ['Car stale', 'warn'], lost: ['No car', 'bad'] };
+const SRC_TXT = { gateway: ['Gateway', ''], usb: ['Bench', 'warn'], demo: ['Demo', 'warn'] };
+function chip(node, pair) { setText(node, pair[0]); const c = pair[1] || ''; if (node.className !== c) node.className = c; }
+function links() {
+  chip($('lkPhone'), st.conn === 'ok' ? ['Phone ok', 'ok'] : st.conn === 'offline' ? ['Phone lost', 'bad'] : ['Phone wait', 'warn']);
+  chip($('lkCar'), st.conn !== 'ok' || !st.link ? ['Car --', ''] : LINK_TXT[st.link] || ['Car --', '']);
+  chip($('lkSrc'), st.conn !== 'ok' || !st.source ? ['--', ''] : SRC_TXT[st.source] || ['--', '']);
+}
+
+// ---------- Data in ----------
+function take(tel, link, source) {
+  const prev = st.tel;
+  st.tel = tel; st.telAt = performance.now(); st.link = link; st.source = source;
+  dbg.samples++;
+  if (!prev || prev.rpm !== tel.rpm || prev.clutch !== tel.clutch || prev.gear !== tel.gear ||
+      prev.speedKmh !== tel.speedKmh || prev.throttlePct !== tel.throttlePct || prev.brakeKpa !== tel.brakeKpa) kick();
+}
+const NUMS = ['rpm', 'speedKmh', 'throttlePct', 'brakeKpa', 'oilC', 'coolantC'];
+function parseTel(j) {
+  const t = j && j.telemetry, out = { rpm: null, speedKmh: null, gear: null, throttlePct: null, brakeKpa: null, clutch: null, oilC: null, coolantC: null, fuelLitres: null };
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return out;
+  NUMS.forEach((k) => { if (typeof t[k] === 'number' && Number.isFinite(t[k])) out[k] = t[k]; });
+  if (typeof t.fuelLitres === 'number' && Number.isFinite(t.fuelLitres) && t.fuelLitres >= 0 && t.fuelLitres <= FUEL_MAX_L) out.fuelLitres = t.fuelLitres;
+  if (typeof t.gear === 'string' && /^[A-Z0-9]{1,2}$/.test(t.gear.trim().toUpperCase())) out.gear = t.gear.trim().toUpperCase();
+  if (typeof t.clutch === 'boolean') out.clutch = t.clutch;
+  return out;
+}
+// API: the next request leaves as soon as the last one is answered (at most every 20 ms). With the
+// v0.5.7 round trip of about 19 ms, a 40 ms floor left the phone idle about 21 ms per answer.
+// It pauses while another page or the menu is open (they poll on their own), so the display's
+// phone connections are not all taken by this page.
+// v0.5.9: polling is the fallback. It runs while the push below is down and stops once push messages arrive.
+let fails = 0, parked = false, polling = false;
+function shownLive() { return st.page === 0 && $('menu').hidden; }
+function unpark() { if (parked) { parked = false; startPoll(); } }
+function startPoll() { if (!polling && !pushing()) { polling = true; poll(); } }
+function sample(j, kind) {
+  fails = 0; st.conn = 'ok';
+  take(parseTel(j), typeof j.link === 'string' ? j.link : null, typeof j.source === 'string' ? j.source : null);
+  if (window.ZD8C && window.ZD8C.onSample) window.ZD8C.onSample(performance.now(), kind);   // timing tool hook
+}
+function poll() {
+  const t0 = performance.now(), ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
+  fetch('/api/state', { cache: 'no-store', signal: ctrl.signal })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((j) => { dbg.rtt = performance.now() - t0; sample(j, 'poll'); })
+    .catch(() => { if (++fails >= 2) { st.conn = 'offline'; st.tel = null; kick(); } })
+    .finally(() => {
+      clearTimeout(to);
+      if (pushing()) { polling = false; return; }
+      if (!shownLive()) { parked = true; polling = false; return; }
+      setTimeout(poll, Math.max(0, API_MIN_GAP_MS - (performance.now() - t0)) + (fails ? 500 : 0));
+    });
+}
+
+// Push (v0.5.9): the LILYGO sends the /api/state JSON over /ws right after every display frame, so a
+// change reaches the phone without waiting for the next request. A short text goes back about once a
+// second so the display does not treat the socket as idle; since v0.5.10 the first one goes at once, and the
+// display signs the phone up for push when it arrives. A push that stays quiet for PUSH_STALE_MS (also right
+// after opening) is closed and polling takes over; the push is retried every PUSH_RETRY_MS. ?poll in the address turns it off.
+let ws = null, wsLast = 0, wsAt = 0;
+function pushing() { return !!ws && ws.readyState === 1 && wsLast > 0 && performance.now() - wsLast < PUSH_STALE_MS; }
+function push() {
+  if (!PUSH_ON || ws) return;
+  let s;
+  try { s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'); }
+  catch (_) { setTimeout(push, PUSH_RETRY_MS); return; }
+  ws = s; wsLast = 0; wsAt = performance.now();
+  let ping = 0;
+  const down = () => {
+    if (ws !== s) return;
+    ws = null; wsLast = 0; clearInterval(ping);
+    try { s.close(); } catch (_) {}
+    startPoll();
+    setTimeout(push, PUSH_RETRY_MS);
+  };
+  s.down = down;
+  s.onopen = () => {
+    wsAt = performance.now();
+    try { s.send('p'); } catch (_) {}
+    ping = setInterval(() => { try { s.send('p'); } catch (_) {} }, PUSH_PING_MS);
+  };
+  s.onmessage = (e) => {
+    let j; try { j = JSON.parse(e.data); } catch (_) { return; }
+    wsLast = performance.now();
+    sample(j, 'push');
+  };
+  s.onclose = down;
+  s.onerror = down;
+}
+setInterval(() => { if (ws && performance.now() - (wsLast || wsAt) > PUSH_STALE_MS) ws.down(); }, 250);
+
+// ---------- Demo drive (no LILYGO needed) ----------
+// 50 samples a second, like a fast feed. Oil warms from 68 °C, so the red zone moves from
+// 4,000 to 7,500 rpm part way through, and the shift point follows it.
+function demo() {
+  const d = { mode: 'idle', tm: 0, kmh: 0, gear: 0, rpm: 800, clutch: false, thr: 0, brk: 0, oil: 68, cool: 74, fuel: 31.4, upTo: 4, between: false };
+  const acc = [0, 3.1, 2.3, 1.6, 1.15, .85, .65];
+  const DT = 0.02;
+  function rpmOf(g) { return d.kmh * RPM_PER_KMH[g]; }
+  function step() {
+    d.tm += DT;
+    const rl = redlineFor(d.oil), shiftAt = rl - 350;
+    switch (d.mode) {
+      case 'idle': d.gear = 0; d.clutch = false; d.thr = 0; d.brk = 0; d.rpm = 800 + 15 * Math.sin(d.tm * 9);
+        if (d.tm > 2) { d.mode = 'engage'; d.tm = 0; d.clutch = true; d.gear = 1; } break;
+      case 'engage': d.clutch = true; d.rpm += (1400 - d.rpm) * .1;
+        if (d.tm > .5) { d.mode = 'accel'; d.tm = 0; d.clutch = false; } break;
+      case 'accel': d.thr = 82; d.kmh += acc[d.gear] * 3.6 * DT; d.rpm = Math.max(rpmOf(d.gear), d.gear === 1 ? 1500 : 0);
+        if (d.rpm >= shiftAt) { if (d.gear < d.upTo) { d.mode = 'shift'; d.tm = 0; d.clutch = true; } else { d.mode = 'cruise'; d.tm = 0; } } break;
+      case 'shift': d.thr = 0; d.kmh -= .4 * 3.6 * DT; d.rpm = Math.max(1100, d.rpm - 3200 * DT); d.between = d.tm > .12;
+        if (d.tm > .55) { d.gear++; d.between = false; d.clutch = false; d.mode = 'accel'; d.tm = 0; } break;
+      case 'cruise': d.thr = 22; d.rpm = rpmOf(d.gear);
+        if (d.tm > 3) { d.mode = 'brake'; d.tm = 0; } break;
+      case 'brake': d.thr = 0; d.brk = 2600; d.kmh = Math.max(0, d.kmh - 2.4 * 3.6 * DT); d.rpm = Math.max(900, rpmOf(d.gear));
+        if (d.gear > 2 && rpmOf(d.gear) < 2300) { d.mode = 'down'; d.tm = 0; d.clutch = true; d.brk = 1800; }
+        else if (d.kmh < 14) { d.mode = 'stop'; d.tm = 0; d.clutch = true; } break;
+      case 'down': d.brk = 1800; d.thr = d.tm < .25 ? 35 : 0; d.kmh = Math.max(0, d.kmh - 1.6 * 3.6 * DT);
+        d.rpm += ((rpmOf(d.gear - 1) + 150) - d.rpm) * (d.tm < .3 ? .22 : .05); d.between = d.tm > .1;
+        if (d.tm > .5) { d.gear--; d.between = false; d.clutch = false; d.mode = 'brake'; d.tm = 0; } break;
+      case 'stop': d.brk = 1400; d.gear = 0; d.kmh = Math.max(0, d.kmh - 3 * 3.6 * DT); d.rpm += (800 - d.rpm) * .05;
+        if (d.kmh === 0 && d.tm > 2.5) { d.mode = 'idle'; d.tm = 0; d.clutch = false; d.upTo = d.upTo === 4 ? 5 : 4; } break;
+    }
+    d.oil = Math.min(97, d.oil + .45 * DT); d.cool = Math.min(89, d.cool + .3 * DT); d.fuel = Math.max(0, d.fuel - .004 * DT);
+    take({ rpm: Math.round(d.rpm), speedKmh: d.kmh, gear: d.between ? null : d.gear ? String(d.gear) : 'N',
+      throttlePct: d.thr, brakeKpa: d.brk, clutch: d.clutch, oilC: d.oil, coolantC: d.cool, fuelLitres: d.fuel }, 'live', 'demo');
+  }
+  demoTimer = setInterval(step, DT * 1000);
+}
+let demoTimer = 0;
+// Test hook: ZD8C.stop() halts the demo, ZD8C.take({...}) feeds one sample, ZD8C.draw() draws now.
+window.ZD8C = { stop: () => clearInterval(demoTimer), take: (t) => take(Object.assign(parseTel({ telemetry: t })), 'live', 'demo'),
+  draw: () => { if (st.raf) { cancelAnimationFrame(st.raf); st.raf = 0; } const t0 = performance.now(); draw(t0); return performance.now() - t0; },
+  slow: () => slowTick() };
+
+// ---------- Layout: HUD, resize ----------
+function layout() {
+  $('ov').classList.toggle('hud', cfg.hud === '1');
+  ['pTach', 'pAlcy1'].forEach((id) => $(id).classList.toggle('hud', cfg.hud === '1'));   // Readings stays readable
+  grid();
+  G = null; kick();
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+let rsz = 0;
+window.addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(layout, 120); });
+if (screen.orientation) screen.orientation.addEventListener('change', () => setTimeout(layout, 150));
+
+// ---------- Full screen ----------
+function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function exitFull() {
+  const ex = document.exitFullscreen || document.webkitExitFullscreen;
+  if (ex && isFull()) { try { const p = ex.call(document); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
+}
+function fsLabel() { setText($('fsBtn'), isFull() ? 'Exit full screen' : 'Full screen'); }
+document.addEventListener('fullscreenchange', fsLabel);
+document.addEventListener('webkitfullscreenchange', fsLabel);
+function fullScreen() {
+  const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req || isFull()) return;
+  try {
+    const p = req.call(el, { navigationUI: 'hide' });
+    if (p && p.then) p.then(() => { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); }).catch(() => {});
+  } catch (_) {}
+}
+
+// ---------- Pages ----------
+// Framed pages exist only when the display serves this page; each loads while shown, blank otherwise.
+const FRAMED = SRC === 'api' && !EMBED;
+if (FRAMED) PAGES.forEach((id) => {
+  const sec = $(id);
+  if (!sec.dataset.src) return;
+  const f = document.createElement('iframe');
+  f.title = NAMES[id]; f.src = 'about:blank';
+  sec.replaceChildren(f);
+});
+let pgT = 0;
+function showPage(i) {
+  st.page = (i + PAGES.length) % PAGES.length;
+  PAGES.forEach((id, k) => {
+    const sec = $(id), on = k === st.page, f = sec.querySelector('iframe');
+    sec.hidden = !on;
+    if (f) { const want = on ? sec.dataset.src : 'about:blank'; if (f.getAttribute('src') !== want) f.setAttribute('src', want); }
+  });
+  if (PAGES.length > 1) {
+    setText($('pg'), NAMES[PAGES[st.page]] + '  ' + (st.page + 1) + '/' + PAGES.length);
+    $('pg').classList.add('on'); clearTimeout(pgT); pgT = setTimeout(() => $('pg').classList.remove('on'), 1200);
+  }
+  if (st.page === 0) { G = null; kick(); unpark(); }
+}
+
+// ---------- Menu ----------
+// The display settings are the remote's Settings view, framed; loaded only while the menu is open.
+let setFrame = null;
+if (FRAMED) {
+  setFrame = document.createElement('iframe');
+  setFrame.title = 'Display settings'; setFrame.src = 'about:blank';
+  $('mset').replaceChildren(setFrame);
+} else if (EMBED) {
+  setText($('msetNote'), 'Display settings are in the Settings tab of this remote.');
+}
+function menu(on) {
+  $('menu').hidden = !on;
+  if (setFrame) { const want = on ? '/remote?view=settings' : 'about:blank'; if (setFrame.getAttribute('src') !== want) setFrame.setAttribute('src', want); }
+  if (!on) unpark();
+}
+function paintCfg() {
+  document.querySelectorAll('.seg').forEach((s) => s.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(cfg[s.dataset.k] === b.dataset.v))));
+  $('dbg').hidden = cfg.debug !== '1';
+}
+document.querySelectorAll('.seg').forEach((s) => s.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  cfg[s.dataset.k] = b.dataset.v; saveCfg(); paintCfg(); layout();
+}));
+// iPhone Safari has no full screen for a page: the button is hidden there.
+if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) $('fsBtn').hidden = true;
+$('fsBtn').addEventListener('click', () => { if (isFull()) exitFull(); else fullScreen(); });
+$('retBtn').addEventListener('click', () => menu(false));
+
+// ---------- Taps: left third next page, right third menu ----------
+if (PAGES.length > 1) $('zl').addEventListener('click', () => showPage(st.page + 1));
+else $('zl').hidden = true;
+$('zr').addEventListener('click', () => menu(true));
+window.addEventListener('keydown', (e) => {
+  const open = !$('menu').hidden;
+  if (e.key === 'Escape') menu(false);
+  else if (e.key === 'm' || e.key === 'M') menu(!open);
+  else if (!open && e.key === 'ArrowRight' && PAGES.length > 1) showPage(st.page + 1);
+  else if (!open && e.key === 'ArrowLeft' && PAGES.length > 1) showPage(st.page - 1);
+  else if (e.key === 'f' || e.key === 'F') { if (isFull()) exitFull(); else fullScreen(); }
+  else if (e.key === 'd' || e.key === 'D') { cfg.debug = cfg.debug === '1' ? '0' : '1'; saveCfg(); paintCfg(); }
+});
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---------- Debug overlay, twice a second ----------
+setInterval(() => {
+  if (cfg.debug !== '1') return;
+  const now = performance.now(), s = (now - dbg.t0) / 1000;
+  $('dbg').textContent =
+    'fps ' + (dbg.frames / s).toFixed(0) + '  draw ' + (dbg.frames ? dbg.drawMs / dbg.frames : 0).toFixed(2) + ' ms (max ' + dbg.drawMax.toFixed(1) + ')\n' +
+    'data ' + (dbg.samples / s).toFixed(0) + '/s  age ' + (st.tel ? (now - st.telAt).toFixed(0) : '--') + ' ms' +
+    (SRC === 'api' ? (pushing() ? '  feed push' : '  feed poll  rtt ' + dbg.rtt.toFixed(0) + ' ms') : '') + '\n' +
+    'src ' + SRC + '  canvas ' + canvas.width + 'x' + canvas.height + '  view ' + innerWidth + 'x' + innerHeight;
+  dbg.frames = 0; dbg.drawMs = 0; dbg.drawMax = 0; dbg.samples = 0; dbg.t0 = now;
+}, 500);
+
+// ---------- Start ----------
+fsLabel();
+paintCfg();
+showPage(0);
+layout();
+links();
+setInterval(slowTick, SLOW_MS);
+if (SRC === 'demo') demo(); else { startPoll(); push(); }
+slowTick();
+})();
+</script>
+</body>
+</html>

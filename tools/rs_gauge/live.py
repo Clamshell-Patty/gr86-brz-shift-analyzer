@@ -26,17 +26,21 @@ BLOCK_COLS = ["#9be000", "#f0c800", "#ffa000", "#ff6a00", gen.RED_HI]   # lime, 
 BLOCK_R0, BLOCK_R1, BLOCK_REF_REDLINE = 4.5, 6.7, 6.7
 BLOCK_GAP = 1.5
 BLOCK_OPACITY = 0.85
-TINT_OPACITY = 0.12           # white covers the blocks; only a faint trace of colour
+# The white rpm bar is drawn over the shift lights; no tint of their colour shows on the bar.
 # shift marks add-on: line widths and opacities, BRZ drivetrain (RAIJIN constants)
-SM_MARK_W, SM_GEAR_W = 3.0, 2.0
-SM_GHOST_OPACITY = 0.50          # white at about half opacity
+SM_MARK_W, SM_GEAR_W = 3.0, 2.0  # black mark on the bar (blip), gear lines
+# The ghost is faint, with a thin white outline all round: the fill is low opacity; the outline runs along
+# both bar edges and across the bar at the mark.
+SM_GHOST_OPACITY = 0.14          # ghost fill
+SM_GHOST_LINE_W = 1.5            # outline width, units (inner stroke of the bar shape; the mark line too)
+SM_GHOST_LINE_OPACITY = 0.85
 SM_NEXT_OPACITY = 0.20           # the next downshift gear, always shown
 SM_CLUTCH_OPACITY = 0.75         # clutch in, every gear with its number
 SM_FADE_MS = 600                 # mark and ghost fade away after the clutch is released
 SM_YELLOW, SM_UP = "#f0c800", "#2fb8ff"   # downshift target > 4000 yellow, > 6500 red; upshift gears blue
 # rpm per km/h fitted from recorded drives (RAIJIN/Clutch Club fit); 6th from the nominal 0.767/1.000 ratio
 SM_CAR = dict(rpmPerKmh=[0, 128.9, 77.5, 54.5, 42.9, 35.3, 35.3 * 0.767], minKmh=5, fadeMs=SM_FADE_MS,
-              ghost=SM_GHOST_OPACITY, nextOp=SM_NEXT_OPACITY, clutchOp=SM_CLUTCH_OPACITY,
+              ghost=SM_GHOST_OPACITY, ghostLine=SM_GHOST_LINE_OPACITY, nextOp=SM_NEXT_OPACITY, clutchOp=SM_CLUTCH_OPACITY,
               white="#ffffff", yellow=SM_YELLOW, red=gen.RED_HI, up=SM_UP, yellowAt=4.0, redAt=6.5,
               labelAt=[9.0, 27.4], labelWH=[14.0, 18.0])   # number centred in the bar, beside the line
 FLASH_HZ = 4.0                # blink rate, unknown; tune on the car
@@ -84,7 +88,7 @@ HALF_POS = gen.poly([P(0, -3000), P(3000, -3000), P(3000, 3000), P(0, 3000)])
 
 def live_svg(state="on", redline=6.7):
     """layers: dots (back, inside the outline group) -> shift blocks -> flash ->
-    rpm bar -> pale block tint on the bar -> red zone"""
+    rpm bar (covers the blocks) -> red zone"""
     s = gen.svg(state=state, redline=redline)
     defs = [f'<clipPath id="fb"><path id="fbp" d="{HALF_NEG}"/></clipPath>', f'<clipPath id="ghostclip"><path id="ghostp" d="{HALF_NEG}"/></clipPath>',
             f'<clipPath id="revealclip"><path id="revealp" d="{HALF_NEG}" transform="translate(1500,0)"/></clipPath>',
@@ -98,17 +102,16 @@ def live_svg(state="on", redline=6.7):
     blk = NL + f'  <g id="shift">{blk}</g>'
     flash = NL + f'  <path id="flash" d="{gen.FLASH_D}" fill="{gen.RED_HI}" visibility="hidden"/>'
     bar = NL + f'  <g id="rpmbar" clip-path="url(#fb)"><path d="{gen.BAR_D}" fill="{gen.INK["on"]}"/></g>'
-    # where a block lies under the filled bar it shows as a faint tint of its colour
-    tint = "".join(f'<path id="t{i}" d="{d}" fill="{c}" fill-opacity="{TINT_OPACITY}" visibility="hidden"/>'
-                   for i, ((d, _), c) in enumerate(zip(BLOCKS, BLOCK_COLS)))
-    tint = NL + f'  <g clip-path="url(#fb)"><g id="tint" clip-path="url(#barclip)">{tint}</g></g>'
     # shift marks: ghost + white mark under the bar; black mark on top, clipped to the filled bar;
     # gear lines (coloured) and their numbers on top of everything in the channel
     line = lambda w: f"M{-w/2},-300 H{w/2} V300 H{-w/2} Z"
     W, H = SM_CAR["labelWH"]
-    sm_under = (NL + f'  <g id="sm-under" clip-path="url(#barclip)"><g clip-path="url(#ghostclip)"><path id="sm-ghost" d="{gen.BAR_D}" '
-                f'fill="{gen.INK["on"]}" fill-opacity="{SM_GHOST_OPACITY}" visibility="hidden"/></g>'
-                f'<path id="sm-mark-w" d="{line(SM_MARK_W)}" fill="white" visibility="hidden"/></g>')
+    # ghost: faint fill plus a thin outline; the outline is the bar shape stroked at twice the width
+    # and clipped to the bar, so only its inner half shows. The mark line across the bar has the same width.
+    sm_under = (NL + f'  <g id="sm-under" clip-path="url(#barclip)"><g clip-path="url(#ghostclip)"><g id="sm-ghost" visibility="hidden">'
+                f'<path d="{gen.BAR_D}" fill="{gen.INK["on"]}" fill-opacity="{SM_GHOST_OPACITY}"/>'
+                f'<path d="{gen.BAR_D}" fill="none" stroke="{gen.INK["on"]}" stroke-opacity="{SM_GHOST_LINE_OPACITY}" stroke-width="{2 * SM_GHOST_LINE_W:g}"/></g></g>'
+                f'<path id="sm-mark-w" d="{line(SM_GHOST_LINE_W)}" fill="white" fill-opacity="{SM_GHOST_LINE_OPACITY}" visibility="hidden"/></g>')
     gl = "".join(f'<path id="sm-gl{i}" d="{line(SM_GEAR_W)}" visibility="hidden"/>' for i in range(1, 7))
     gn = "".join(f'<path id="sm-gn{i}" d="{readout.glyph(str(i), W * readout.BOTTOM_NARROW.get(str(i), 1), H, 3.2, 3.4)}" fill="none" '
                  f'stroke-width="3.2" stroke-linejoin="round" visibility="hidden"/>' for i in range(1, 7))
@@ -119,7 +122,7 @@ def live_svg(state="on", redline=6.7):
     s = s.replace('<g id="outline"', boot.off_gauge_svg() + NL + '  <g id="reveal" clip-path="url(#revealclip)"><g id="outline"', 1)
     s = s.replace(NL + '  <g id="redzone"', '</g>' + NL + '  <g id="redzone"', 1)
     s = s.replace("</svg>", NL + '  <path id="scan" d="M-3,-14 H3 V108 H-3 Z" fill="#ffffff" filter="url(#glow)" visibility="hidden"/>' + NL + "</svg>", 1)
-    s = s.replace(NL + '  <g id="redzone"', blk + flash + sm_under + bar + tint + sm_over + NL + '  <g id="redzone"', 1)
+    s = s.replace(NL + '  <g id="redzone"', blk + flash + sm_under + bar + sm_over + NL + '  <g id="redzone"', 1)
     # readout add-on (speed, gear, mode) on top of everything; its own module, switched on/off separately
     s = s.replace(NL + "</svg>", readout.readout_svg() + NL + "</svg>", 1)
     # start: boot layers from a black screen, on top
@@ -137,10 +140,16 @@ def demo_html(phone=False):
     ro_cfg = json.dumps(readout.cfg())
     sm_js = open("shiftmark.js", encoding="utf-8").read()
     feed_js = open("phone_feed.js", encoding="utf-8").read() if phone else ""
+    # the phone page takes its phone layout before the gauge is parsed, and keeps the gauge
+    # hidden until the Welcome's first (black) frame is drawn. Before, the class was set at the end of
+    # the 276 KB page, so the full-size gauge and the demo controls flashed while it loaded.
+    early_css = " body.boot #g{visibility:hidden}\n" if phone else ""
+    early_js = ("<script>if(new URLSearchParams(location.search).has('phone'))document.body.className='phone boot'</script>\n"
+                if phone else "")
     su_js = boot.js_cfg() + open("startup.js", encoding="utf-8").read()
     gears = "".join(f'<option>{g}</option>' for g in readout.GEARS_AUDI)
     modes = '<option value="">(none)</option>' + "".join(f'<option>{m}</option>' for m in readout.MODES)
-    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    page = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tach gauge live demo</title>
 <style>
  body{{margin:0;background:#000;color:#ccd;font:14px system-ui,sans-serif}}
@@ -153,8 +162,8 @@ def demo_html(phone=False):
  body.phone .ui{{display:none}}
  body.phone{{height:100vh;height:100dvh;display:flex;align-items:center;justify-content:center;overflow:hidden}}
  body.phone #g{{width:min(100vw,calc(100dvh*1200/630))}}
-</style></head><body>
-<div id="g">{svg}</div>
+{early_css}</style></head><body>
+{early_js}<div id="g">{svg}</div>
 <div class="ui">
  <label>rpm <input id="rpm" type="range" min="0" max="8000" step="10" value="900"><output id="rpmo"></output></label>
  <button id="sweep">Sweep</button>
@@ -302,6 +311,8 @@ def demo_html(phone=False):
 }})();
 </script>
 </body></html>"""
+    # on the phone the demo controls are hidden in the markup itself (they stay as the gauge's state)
+    return page.replace('<div class="ui">', '<div class="ui" hidden>') if phone else page
 
 
 if __name__ == "__main__":

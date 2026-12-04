@@ -247,6 +247,11 @@ public:
     case 0x345:sig.oil.put(t,f.a-40);sig.cool.put(t,f.b-40);break;
     }
   }
+  // LILYGO v0.5.11: rebuild the view from the newest samples without advancing the frame or its
+  // animations, so a reading can go to the phone as soon as it arrives instead of at the next frame.
+  void refresh(Time now,Time viewAt=missingTime){
+    screen.now=now;process();makeView(viewAt==missingTime?now:viewAt);
+  }
   void tick(Time now,Time viewAt=missingTime){
     screen.now=now;++screen.frame;process();
     if(screen.overlay.active&&now>screen.overlay.until)screen.overlay.active=false;

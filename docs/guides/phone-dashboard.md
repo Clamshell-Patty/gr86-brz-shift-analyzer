@@ -3,7 +3,7 @@
 The LILYGO T-Display-S3 sketch (`firmware/lilygo_display/ZD8_LILYGO_Display`) does three things:
 
 - shows the **Tach** (the RS-style gauge, start page), the **Alcy1** shift game, Overview and Gear pages on its own 1.9-inch screen;
-- runs its own Wi-Fi network and serves a **phone dashboard** with Overview, Tach, Alcy1, Readings and Settings;
+- runs its own Wi-Fi network and serves a **phone cluster** (Overview, Tach, Alcy1, Readings, with a menu for the settings) and the older tabbed dashboard;
 - accepts a recorded drive over USB so you can test everything at a desk.
 
 Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots use test values):
@@ -27,7 +27,18 @@ Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots 
 2. Join that network on the phone. If the phone warns there is no internet, stay connected.
 3. Open **http://192.168.4.1**. Tap BOOT again to close the join screen.
 
-## Pages
+## Cluster (http://192.168.4.1)
+
+The cluster is landscape first and has no top bar. Tap the **left third** of the screen for the next page:
+Overview, Tach, Alcy1, Readings, then Overview again. Tap the **right third** for the menu: **Return**,
+**Full screen** (Android browsers; hidden on the iPhone, where Safari has no full screen for a page),
+HUD mirror and the display settings. The display pushes each new reading to the phone as soon as it arrives;
+if the push connection drops, the page falls back to asking about ten times a second. After uploading new
+firmware, reload the page on the phone.
+
+## Tabbed dashboard (http://192.168.4.1/remote)
+
+The older dashboard with tabs is still there:
 
 - **Tach:** the RS-style gauge from [tools/rs_gauge](../../tools/rs_gauge/), drawn as SVG on the phone
   and fed by the display. It plays the Welcome when opened. See that folder for what each part does.
@@ -42,6 +53,8 @@ Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots 
 - **Readings:** every decoded value with its CAN ID and age, plus a **Raw CAN frames** list showing the
   latest payload of each ID seen. Useful for exploring the bus yourself.
 - **Settings:** choose what the LCD shows (Tach, Overview, Gear or Alcy1) and set the backlight (16 steps).
+  **Shift light bench test** shows the knob reading, lets the knob set the brightness (**Use knob**) and runs
+  the LED demo. See the [shift light breadboard test](shift-light-breadboard.md).
 
 ## Replay a recording over USB (no car needed)
 

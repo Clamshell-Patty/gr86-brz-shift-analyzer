@@ -92,14 +92,13 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
 /* Names stay available to assistive tech; portrait shows icons, landscape shows names. */
 .lt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 .tab svg{flex:none;width:18px;height:18px}
-/* HUD: mirror the dashboard left-to-right so its windshield reflection reads normally.
-   Only the Overview tiles and the Alcy1 screen flip; the header and the other tabs stay readable. */
+/* HUD: mirror Alcy1 left-to-right so its windshield reflection reads normally.
+   Only the Alcy1 screen flips; the header and the other tabs stay readable. The Overview cluster has its own mirror. */
 .hud{display:none}
-.app[data-tab="dash"] .hud,.app[data-tab="game"] .hud{display:flex}
+.app[data-tab="game"] .hud{display:flex}
 .hud[aria-pressed="true"]{color:var(--ink);border-color:#3A3F3C}
 .hud[aria-pressed="true"]::before{border-color:var(--yel)}
 .hud[aria-pressed="true"]::after{content:"";position:absolute;left:-1px;right:-1px;bottom:-1px;height:3px;background:var(--yel)}
-.app.mirror .dash{transform:scaleX(-1)}
 .app.mirror .game canvas{transform:scaleX(-1)}
 .top .chip{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;padding:5px 6px;font-size:10px;letter-spacing:.1em}
 .dstat{display:none;align-items:center;gap:4px;min-width:0;flex:0 1 auto}
@@ -138,118 +137,6 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
 .chip.warn{background:var(--yel);border-color:var(--yel);color:#000}
 .chip.bad{background:var(--red);border-color:var(--red);color:#fff}
 .chip.note{border-color:var(--yel);color:var(--yel)}
-
-/* ---------- Dashboard ---------- */
-.dash{
-  position:relative;flex:1 1 auto;min-height:0;display:grid;gap:6px;
-  grid-template-columns:repeat(3,minmax(0,1fr));
-  grid-template-rows:minmax(0,.7fr) minmax(0,1.3fr) minmax(0,.9fr) minmax(0,.85fr) minmax(0,.85fr);
-  grid-template-areas:"tach tach tach" "rpm rpm gear" "spd spd spd" "fuel oil cool" "ped ped ped";
-}
-.dash:focus{outline:none}
-.dash:focus-visible{outline:2px solid var(--yel);outline-offset:2px}
-
-.tile{
-  --ch:14px;--hdr:20px;--k:1.15;--w:.5;
-  position:relative;min-width:0;min-height:0;container-type:size;
-  display:flex;flex-direction:column;gap:2px;padding:8px 10px 8px 12px;background:var(--edge);
-  clip-path:polygon(0 0,calc(100% - var(--ch)) 0,100% var(--ch),100% 100%,0 100%);
-}
-.tile::before{content:"";position:absolute;inset:1px;background:var(--panel);
-  clip-path:polygon(0 0,calc(100% - var(--ch) + .6px) 0,100% calc(var(--ch) - .6px),100% 100%,0 100%)}
-.tile>*{position:relative}
-.tile.nd::before{background:var(--hatch)}
-.th{flex:none;display:flex;align-items:baseline;justify-content:space-between;gap:8px;height:18px;min-width:0}
-.tl{font:600 13px/18px var(--cond);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);white-space:nowrap}
-.tu{font:500 12px/18px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tv{flex:1 1 0;min-height:0;min-width:0;display:flex;align-items:center;justify-content:flex-end;overflow:hidden}
-.big{
-  display:block;font-family:var(--num);font-weight:700;line-height:.8;letter-spacing:-.02em;
-  font-variant-numeric:tabular-nums lining-nums;white-space:nowrap;color:var(--ink);
-  transform:skewX(-7deg);padding:0 .05em;
-  font-size:clamp(28px,10vmin,120px);
-  font-size:min(calc((100cqh - var(--hdr)) * var(--k)),calc(100cqw * var(--w)));
-}
-.tile.nd .big{color:var(--dim)}
-.un{flex:none;align-self:flex-end;margin:0 0 4px 6px;font:600 14px/1 var(--mono);color:var(--dim)}
-
-.spd{grid-area:spd;--w:.46}
-.fuel{grid-area:fuel;--w:.44}
-.rpm{grid-area:rpm;--w:.36}
-/* Gear: the numeral is centred in the whole tile, not in the area under the caption.
-   Sized so its cap height clears the caption band at top and bottom. */
-.gear{grid-area:gear;--k:1.3;--w:1.3}
-.gear .tv{position:absolute;inset:0;justify-content:center;align-items:center}
-.gear .big{font-size:min(calc((100cqh - 2 * var(--hdr)) * var(--k)),calc(100cqw * var(--w)))}
-.gear.rev .big{color:var(--ice)}
-.gx{font:700 10px/18px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
-
-/* Tach graph: one continuous fill, full width, no numeral (the RPM tile has it).
-   Layers, bottom to top: static zone band (track background), #rpmFill, gray ticks. */
-.tach{grid-area:tach;--yel-at:75%;--red-at:90.625%}
-.rtrack{
-  flex:1 1 0;min-height:0;position:relative;overflow:hidden;container-type:size;
-  background:linear-gradient(90deg,#141917 0 var(--yel-at),#3A3310 var(--yel-at) var(--red-at),#3D1518 var(--red-at) 100%);
-}
-.tach.nd .rtrack::before{content:"";position:absolute;inset:0;
-  background:repeating-linear-gradient(-45deg,transparent 0 6px,rgba(255,255,255,.05) 6px 8px)}
-.rfill{
-  position:absolute;left:0;top:0;bottom:0;width:0;
-  background:linear-gradient(90deg,var(--ink) 0 var(--yel-at),var(--yel) var(--yel-at) var(--red-at),var(--red) var(--red-at) 100%);
-  background-repeat:no-repeat;background-size:100cqw 100%;
-}
-.rticks{position:absolute;inset:0}
-.rticks i{position:absolute;bottom:0;width:1px;height:16%;margin-left:-.5px;background:var(--faint)}
-.rticks i.mj{height:30%}
-.rticks i:first-child{margin-left:0}
-.rticks i:last-child{margin-left:-1px}
-@supports (text-box:trim-both cap alphabetic){
-  .gear .big{line-height:1;text-box:trim-both cap alphabetic}
-}
-.tticks{flex:none;position:relative;height:14px;font:600 11px/14px var(--mono);color:var(--dim)}
-.tticks span{position:absolute;top:0;transform:translateX(-50%)}
-.tticks span:first-child{transform:none}
-.tticks span:last-child{transform:translateX(-100%)}
-
-.temp{--w:.4}
-.temp .tl{letter-spacing:.06em;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#oilT{grid-area:oil}
-#coolT{grid-area:cool}
-.tile>.stripe{position:absolute;left:1px;top:1px;bottom:1px;width:4px;background:var(--line)}
-.temp[data-band="cold"] .stripe{background:var(--ice)}
-.temp[data-band="ok"] .stripe{background:var(--grn)}
-.temp[data-band="warm"] .stripe{background:var(--yel)}
-.temp[data-band="hot"] .stripe{background:var(--red)}
-.bw{font:700 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:3px 5px;flex:none;
-  border:1px solid var(--edge);color:var(--dim);align-self:center;white-space:nowrap}
-.bw.cold{background:var(--ice);border-color:var(--ice);color:#000}
-.bw.ok{background:var(--grn);border-color:var(--grn);color:#000}
-.bw.warm{background:var(--yel);border-color:var(--yel);color:#000}
-.bw.hot{background:var(--red);border-color:var(--red);color:#fff}
-
-.peds{grid-area:ped;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-height:0;min-width:0}
-.ped{--ch:10px;--hdr:32px;--w:.36}
-.pbar{flex:none;height:8px;margin-top:2px;background:var(--line);overflow:hidden}
-.pbar>i{display:block;height:100%;width:0}
-#thrF{background:var(--grn)}
-#brkF{background:var(--red)}
-.tile.nd .pbar{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
-.pbar.ghost{visibility:hidden}
-.clu .tv{justify-content:flex-end}
-.word{display:block;font-family:var(--cond);font-weight:700;line-height:1;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;
-  font-size:22px;font-size:min(calc((100cqh - var(--hdr)) * .62),calc(100cqw * .22))}
-.clu.nd .word{color:var(--dim)}
-.clu.down::before{background:var(--ink)}
-.clu.down .tl,.clu.down .tu,.clu.down .word{color:#000}
-
-.banner{
-  position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  gap:12px;padding:16px;text-align:center;background:rgba(0,0,0,.8);
-}
-.bt{font:700 18px/1.2 var(--cond);letter-spacing:.12em;text-transform:uppercase}
-.banner.bad .bt{color:#FF6B73}
-.bh{font-size:14px;color:var(--dim);max-width:34em}
-.banner .retry{justify-self:auto}
 
 /* ---------- Settings (original remote controls) ---------- */
 .settings{width:100%;max-width:540px;margin:0 auto;display:grid;gap:22px}
@@ -330,6 +217,10 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
 .retry{justify-self:start;min-height:50px;padding:0 22px;border:1px solid var(--yel);color:var(--yel);
   font-size:14px;font-weight:650;letter-spacing:.1em;text-transform:uppercase}
 .retry:active{background:var(--press)}
+.shiftbtns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.shiftbtns .retry{min-height:46px}
+.retry:disabled{opacity:.4}
+.shiftnote{margin:12px 0 0;font-size:13px;opacity:.75}
 .legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 0}
 .sw{display:inline-block;width:12px;height:12px;margin-right:6px}
 .sw.c{background:var(--ink)}
@@ -378,16 +269,10 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   .settings .foot{grid-column:1/-1}
 }
 
-/* ---------- Landscape: tab names visible. Below the graph: left RPM over pedals,
-   middle gear, right a 2x2 of speed/fuel over oil/coolant. ---------- */
+/* ---------- Landscape: tab names visible. ---------- */
 @media (orientation:landscape) and (min-width:560px){
   .tab{width:auto;padding:0 12px}
   .tab .lt{position:static;width:auto;height:auto;overflow:visible;clip:auto;clip-path:none}
-  .dash{
-    grid-template-columns:repeat(2,minmax(0,.65fr)) minmax(0,.8fr) repeat(2,minmax(0,.65fr));
-    grid-template-rows:minmax(0,.8fr) minmax(0,1.1fr) minmax(0,1.1fr);
-    grid-template-areas:"tach tach tach tach tach" "rpm rpm gear spd fuel" "ped ped gear oil cool";
-  }
 }
 /* Phone landscape with Safari chrome: about 330 CSS px of height. */
 @media (orientation:landscape) and (max-height:520px){
@@ -399,21 +284,16 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   .sub{display:none}
   h1{font-size:15px}
   .brand{gap:8px}
-  .dash{gap:5px}
-  .peds{gap:5px}
   /* Compact strip: 3 px + 32 px + 4 px gap = tach top 39 px below the safe area. */
   .app[data-tab="dash"]{gap:4px;padding-top:calc(env(safe-area-inset-top) + 3px)}
   .top{height:32px}
   .tab{height:32px}
   .top .chip{padding:4px 6px}
-  .tile{--ch:10px;--hdr:17px;padding:5px 8px 6px 10px}
-  .ped{--hdr:28px}
-  .th{height:16px}
-  .tl,.tu,.gx{line-height:16px}
-  .tl{font-size:12px}
-  .tticks{height:12px;line-height:12px;font-size:10px}
-  .pbar{height:6px}
 }
+/* v0.5.6 bare views (/remote?view=game|readings|settings): one view with no tab bar, framed by the
+   phone cluster (Alcy1 and Readings pages, display settings in its menu). */
+.app.bare{padding-top:calc(env(safe-area-inset-top) + 6px)}
+.app.bare .top{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -449,7 +329,7 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
         <span class="lt">Settings</span>
       </button>
     </div>
-    <button type="button" id="hudBtn" class="tab hud" aria-pressed="false" title="Mirror the Overview and Alcy1 for a windshield reflection (HUD)">
+    <button type="button" id="hudBtn" class="tab hud" aria-pressed="false" title="Mirror Alcy1 for a windshield reflection (HUD). The Overview has its own HUD mirror in its settings drawer.">
       <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2v16" stroke-dasharray="2 2"/><path d="M8 5L3 10l5 5zM12 5l5 5-5 5z"/></svg>
       <span class="lt">HUD mirror</span>
     </button>
@@ -466,82 +346,10 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   </header>
 
   <!-- ================= Dashboard ================= -->
-  <section id="dashPanel" class="dash" role="tabpanel" aria-labelledby="dashTab" tabindex="0">
-
-    <!-- Graph only; the RPM value is read out by #rpmT. -->
-    <div id="tachT" class="tile tach nd" aria-hidden="true">
-      <div id="rpmTrack" class="rtrack" data-zone="nd">
-        <div id="rpmFill" class="rfill" data-frac=""></div>
-        <div id="rpmTicks" class="rticks"></div>
-      </div>
-      <div id="tticks" class="tticks"></div>
-    </div>
-
-    <div id="rpmT" class="tile rpm nd" role="group" aria-labelledby="rpmL">
-      <div class="th"><span id="rpmL" class="tl">Engine</span><span class="tu">rpm</span></div>
-      <div class="tv"><span id="rpmV" class="big" aria-hidden="true">--</span></div>
-      <span id="rpmS" class="sr">No data</span>
-    </div>
-
-    <div id="spdT" class="tile spd nd" role="group" aria-labelledby="spdL">
-      <div class="th"><span id="spdL" class="tl">Speed</span><span class="tu">km/h</span></div>
-      <div class="tv"><span id="spdV" class="big" aria-hidden="true">--</span></div>
-      <span id="spdS" class="sr">No data</span>
-    </div>
-
-    <div id="fuelT" class="tile fuel nd" role="group" aria-labelledby="fuelL">
-      <div class="th"><span id="fuelL" class="tl">Fuel</span><span class="tu">est. L</span></div>
-      <div class="tv"><span id="fuelV" class="big" aria-hidden="true">--</span></div>
-      <span id="fuelS" class="sr">No data</span>
-    </div>
-
-    <div id="gearT" class="tile gear nd" role="group" aria-labelledby="gearL">
-      <div class="th"><span id="gearL" class="tl">Gear</span><span id="gearX" class="gx" aria-hidden="true">No data</span></div>
-      <div class="tv"><span id="gearV" class="big" aria-hidden="true">--</span></div>
-      <span id="gearS" class="sr">No data</span>
-    </div>
-
-    <div id="oilT" class="tile temp nd" role="group" aria-labelledby="oilL" data-band="nd">
-      <span class="stripe" aria-hidden="true"></span>
-      <div class="th"><span id="oilL" class="tl">Oil</span><span id="oilB" class="bw" aria-hidden="true">No data</span></div>
-      <div class="tv"><span id="oilV" class="big" aria-hidden="true">--</span><span class="un" aria-hidden="true">°C</span></div>
-      <span id="oilS" class="sr">No data</span>
-    </div>
-
-    <div id="coolT" class="tile temp nd" role="group" aria-labelledby="coolL" data-band="nd">
-      <span class="stripe" aria-hidden="true"></span>
-      <div class="th"><span id="coolL" class="tl">Coolant</span><span id="coolB" class="bw" aria-hidden="true">No data</span></div>
-      <div class="tv"><span id="coolV" class="big" aria-hidden="true">--</span><span class="un" aria-hidden="true">°C</span></div>
-      <span id="coolS" class="sr">No data</span>
-    </div>
-
-    <div class="peds">
-      <div id="cluT" class="tile ped clu nd" role="group" aria-labelledby="cluL">
-        <div class="th"><span id="cluL" class="tl">Clutch</span><span class="tu">pedal</span></div>
-        <div class="tv"><span id="cluV" class="word" aria-hidden="true">--</span></div>
-        <span class="pbar ghost" aria-hidden="true"></span>
-        <span id="cluS" class="sr">No data</span>
-      </div>
-      <div id="brkT" class="tile ped nd" role="group" aria-labelledby="brkL">
-        <div class="th"><span id="brkL" class="tl">Brake</span><span class="tu">kPa</span></div>
-        <div class="tv"><span id="brkV" class="big" aria-hidden="true">--</span></div>
-        <span class="pbar" aria-hidden="true"><i id="brkF"></i></span>
-        <span id="brkS" class="sr">No data</span>
-      </div>
-      <div id="thrT" class="tile ped nd" role="group" aria-labelledby="thrL">
-        <div class="th"><span id="thrL" class="tl">Throttle</span><span class="tu">%</span></div>
-        <div class="tv"><span id="thrV" class="big" aria-hidden="true">--</span></div>
-        <span class="pbar" aria-hidden="true"><i id="thrF"></i></span>
-        <span id="thrS" class="sr">No data</span>
-      </div>
-    </div>
-
-    <div id="dashBanner" class="banner">
-      <p id="dashMsg" class="bt">Contacting the display…</p>
-      <p id="dashHint" class="bh"></p>
-      <button type="button" id="dashRetry" class="retry" hidden>Retry now</button>
-    </div>
-    <p id="dashLive" class="sr" role="status" aria-live="polite"></p>
+  <!-- v0.5.5: the Overview is the landscape phone cluster (/cluster), framed like the Tach tab.
+       Its Full screen hides the browser bars and this page's tabs and connection bar. -->
+  <section id="dashPanel" class="tachp" role="tabpanel" aria-labelledby="dashTab" tabindex="0">
+    <iframe id="clusterFrame" title="Overview cluster" src="about:blank" allow="fullscreen"></iframe>
   </section>
 
   <!-- ================= Tach (v0.5.0) ================= -->
@@ -660,6 +468,21 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
           <div class="row"><span class="k">Source</span><span id="srcV" class="chip">—</span></div>
         </div>
       </section>
+
+      <section class="card sec" aria-labelledby="shiftH">
+        <h2 id="shiftH" class="label">Shift light bench test</h2>
+        <div class="rows">
+          <div class="row"><span class="k">Knob</span><span id="knobV" class="chip">—</span></div>
+          <div class="row"><span class="k">Knob sets brightness</span><span id="knobOnV" class="chip">—</span></div>
+          <div class="row"><span class="k">LEDs</span><span id="ledV" class="chip">—</span></div>
+        </div>
+        <div class="shiftbtns">
+          <button type="button" id="knobBtn" class="retry" disabled>Use knob</button>
+          <button type="button" id="ledDemo" class="retry" disabled>Run LED demo</button>
+          <button type="button" id="ledOff" class="retry" disabled>LEDs off</button>
+        </div>
+        <p class="shiftnote">The knob reads GPIO1. While the knob sets brightness, the slider above waits. The demo loops chase, red, green, blue, shift sweep, flash and rainbow on 10 LEDs until you press LEDs off.</p>
+      </section>
     </div>
 
     <footer class="foot">
@@ -695,8 +518,6 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
 
   const POLL_MS = 1500;           // Settings tab cadence
   const POLL_TIMEOUT_MS = 3500;
-  const DASH_POLL_MS = 250;       // Dashboard cadence, about 4 Hz, one request at a time
-  const DASH_TIMEOUT_MS = 1500;
   const MIN_GAP_MS = 40;
   const TELEM_HOLD_MS = 1500;     // phone-side cut-off: no valid reply this long -> blank values
   const CONTROL_TIMEOUT_MS = 4000;
@@ -706,6 +527,9 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   const NOTE_MS = 7000;
   const TAB_KEY = 'zd8.remote.tab';
   const HUD_KEY = 'zd8.remote.hud';
+  // v0.5.6: ?view=game|readings|settings shows that one view without the tab bar (framed by the cluster).
+  const VIEW = new URLSearchParams(location.search).get('view');
+  const BARE = ['game', 'readings', 'settings'].indexOf(VIEW) >= 0;
   const TABS = ['dash', 'tach', 'game', 'readings', 'settings'];
 
   // Alcy1: polled only while that tab is shown, one request at a time.
@@ -741,11 +565,7 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   const DIGITS = { rpm: 0, '%': 1, 'km/h': 1, bar: 1, '°': 1, '°/s': 1, g: 2, '°C': 1 };
 
   // Display choices: continuous fill 0-8000 RPM, yellow from 6000, red from 7250 (90.625 %).
-  const RPM_MAX = 8000, RPM_YEL = 6000, RPM_RED = 7250;
   const FUEL_MAX_L = 50;
-  const BRAKE_FULL_KPA = 7500;    // provisional 75 bar full scale
-  const OIL_BANDS = [80, 120, 130];
-  const COOL_BANDS = [80, 105, 115];
 
 
   // ---------- Alcy1 renderer ----------
@@ -1021,24 +841,17 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     num: $('brNum'), to: $('brTo'), bstate: $('brState'), range: $('brRange'),
     slider: $('slider'), segs: $('segs'), knob: $('knob'), down: $('brDown'), up: $('brUp'),
     age: $('age'), note: $('note'), retry: $('retry'),
+    knobV: $('knobV'), knobOnV: $('knobOnV'), ledV: $('ledV'), knobBtn: $('knobBtn'), ledDemo: $('ledDemo'), ledOff: $('ledOff'),
     pages: Array.prototype.slice.call(document.querySelectorAll('.page')),
     dashTab: $('dashTab'), settingsTab: $('settingsTab'),
     dashPanel: $('dashPanel'), settingsPanel: $('settingsPanel'),
-    dLink: $('dashLink'), dSrc: $('dashSrc'), dAge: $('dashAge'),
-    banner: $('dashBanner'), bMsg: $('dashMsg'), bHint: $('dashHint'), dRetry: $('dashRetry'),
-    dLive: $('dashLive'), gearX: $('gearX'), oilB: $('oilB'), coolB: $('coolB'), hud: $('hudBtn'),
-    thrF: $('thrF'), brkF: $('brkF'), tticks: $('tticks'),
-    tach: $('tachT'), rpmTrack: $('rpmTrack'), rpmFill: $('rpmFill'), rpmTicks: $('rpmTicks'),
+    dLink: $('dashLink'), dSrc: $('dashSrc'), dAge: $('dashAge'), hud: $('hudBtn'),
     tabs: { dash: $('dashTab'), tach: $('tachTab'), game: $('gameTab'), readings: $('readingsTab'), settings: $('settingsTab') },
     panels: { dash: $('dashPanel'), tach: $('tachPanel'), game: $('gamePanel'), readings: $('readingsPanel'), settings: $('settingsPanel') },
     rMsg: $('readMsg'), rOmit: $('readOmitted'), rAge: $('readAge'), rGroups: $('readGroups'),
     gBox: $('gameBox'), gCv: $('gameCv'), gNote: $('gameNote'),
     rLive: $('readLive'), rawBox: $('rawBox'), rawCount: $('rawCount'), rawBody: $('rawBody'), rawEmpty: $('rawEmpty'),
   };
-  const tl = {};
-  ['rpm', 'spd', 'fuel', 'gear', 'oil', 'cool', 'thr', 'brk', 'clu'].forEach((p) => {
-    tl[p] = { tile: $(p + 'T'), v: $(p + 'V'), s: $(p + 'S') };
-  });
 
   const segs = [];
   for (let i = 1; i <= 16; i++) {
@@ -1047,23 +860,6 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     s.style.setProperty('--h', (34 + (i - 1) * 66 / 15).toFixed(1) + '%');
     el.segs.appendChild(s);
     segs.push(s);
-  }
-
-  el.tach.style.setProperty('--yel-at', (RPM_YEL / RPM_MAX * 100) + '%');
-  el.tach.style.setProperty('--red-at', (RPM_RED / RPM_MAX * 100) + '%');
-  // Gray ticks every 500 RPM (taller at each 1000) and labels 0-8 at the same positions.
-  for (let r = 0; r <= RPM_MAX; r += 500) {
-    const at = (r / RPM_MAX * 100).toFixed(3) + '%';
-    const i = document.createElement('i');
-    if (r % 1000 === 0) i.className = 'mj';
-    i.style.left = at;
-    el.rpmTicks.appendChild(i);
-    if (r % 1000 === 0) {
-      const t = document.createElement('span');
-      t.textContent = String(r / 1000);
-      t.style.left = at;
-      el.tticks.appendChild(t);
-    }
   }
 
   // ---------- Readings catalog (from /can-replay.js) ----------
@@ -1329,19 +1125,33 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
   function say(text, kind) {
     el.note.textContent = text;
     el.note.className = 'msg' + (kind ? ' ' + kind : '');
-    if (st.tab === 'dash') el.dLive.textContent = text;
     if (st.tab === 'readings') el.rLive.textContent = text;
     clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => { el.note.textContent = ''; el.dLive.textContent = ''; el.rLive.textContent = ''; }, NOTE_MS);
+    noteTimer = setTimeout(() => { el.note.textContent = ''; el.rLive.textContent = ''; }, NOTE_MS);
   }
 
   function enabled() { return st.conf !== null && st.conn !== 'offline'; }
+  // v0.5.4 shift light bench test. Missing or malformed fields read as unknown, never as 0.
+  function shiftState() {
+    const j = st.conf ? st.conf.json : null;
+    const k = j && j.knob && typeof j.knob === 'object' ? j.knob : null;
+    const l = j && j.leds && typeof j.leds === 'object' ? j.leds : null;
+    const int = (v) => (Number.isInteger(v) ? v : null);
+    return {
+      known: !!k && !!l && typeof k.on === 'boolean' && (l.mode === 'off' || l.mode === 'demo'),
+      on: !!k && k.on === true, mv: k ? int(k.mv) : null, pct: k ? int(k.pct) : null, lcd: k ? int(k.lcd) : null,
+      mode: l ? l.mode : null, step: l && typeof l.step === 'string' ? l.step : null,
+      scale: l && typeof l.scalePct === 'number' && Number.isFinite(l.scalePct) ? l.scalePct : null,
+    };
+  }
+  function knobOn() { return shiftState().on; }
   function onDash() { return st.tab === 'dash'; }
   function onReadings() { return st.tab === 'readings'; }
   function onGame() { return st.tab === 'game'; }
-  function pollMs() { return onDash() ? DASH_POLL_MS : onReadings() ? READ_POLL_MS : onGame() ? GAME_POLL_MS : POLL_MS; }
+  // The framed cluster polls /api/state itself, so the Overview tab only needs the slow settings cadence.
+  function pollMs() { return onReadings() ? READ_POLL_MS : onGame() ? GAME_POLL_MS : POLL_MS; }
   function pollTimeoutMs() {
-    return onDash() ? DASH_TIMEOUT_MS : onReadings() ? READ_TIMEOUT_MS : onGame() ? GAME_TIMEOUT_MS : POLL_TIMEOUT_MS;
+    return onReadings() ? READ_TIMEOUT_MS : onGame() ? GAME_TIMEOUT_MS : POLL_TIMEOUT_MS;
   }
 
   function takeTelem(s) {
@@ -1394,7 +1204,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
   }
 
   function backoffMs() {
-    if (st.fails <= 1 && (onDash() || onReadings() || onGame())) return pollMs();
+    if (st.fails <= 1 && (onReadings() || onGame())) return pollMs();
     return Math.min(BACKOFF_MAX_MS, 1000 * Math.pow(2, Math.max(0, st.fails - 1)));
   }
 
@@ -1560,7 +1370,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
   }
 
   el.slider.addEventListener('pointerdown', (e) => {
-    if (!enabled() || drag) return;
+    if (!enabled() || knobOn() || drag) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, active: e.pointerType === 'mouse' };
     try { el.slider.setPointerCapture(e.pointerId); } catch (_) { /* capture is optional */ }
@@ -1591,15 +1401,23 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     if (wasActive) finishDrag();
   });
 
-  el.range.addEventListener('input', () => { if (enabled()) setDesired(Number(el.range.value)); });
+  el.range.addEventListener('input', () => { if (enabled() && !knobOn()) setDesired(Number(el.range.value)); });
 
   function nudge(d) {
-    if (!enabled()) return;
+    if (!enabled() || knobOn()) return;
     const base = st.ui !== null ? st.ui : st.conf.brightness;
     setDesired(base + d);
     render();
   }
   el.down.addEventListener('click', () => nudge(-1));
+  function shiftSend(field, value) {
+    if (!enabled()) return;
+    if (st.inflight) { say('The display is busy with another change. Try again.', 'bad'); return; }
+    send(field, value);
+  }
+  el.knobBtn.addEventListener('click', () => shiftSend('knob', knobOn() ? 'off' : 'on'));
+  el.ledDemo.addEventListener('click', () => shiftSend('leds', 'demo'));
+  el.ledOff.addEventListener('click', () => shiftSend('leds', 'off'));
   el.up.addEventListener('click', () => nudge(1));
 
   el.pages.forEach((b) => {
@@ -1618,7 +1436,6 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     render();
   }
   el.retry.addEventListener('click', retryNow);
-  el.dRetry.addEventListener('click', retryNow);
 
   // ---------- Tabs ----------
   function selectTab(name, focus) {
@@ -1632,12 +1449,15 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
       el.tabs[t].tabIndex = on ? 0 : -1;
       el.panels[t].hidden = !on;
     });
-    try { sessionStorage.setItem(TAB_KEY, name); } catch (_) { /* storage is optional */ }
+    if (!BARE) { try { sessionStorage.setItem(TAB_KEY, name); } catch (_) { /* storage is optional */ } }
     if (focus) el.tabs[name].focus();
     if (name === 'game') startGame();
     // The framed tach polls /api/state itself; it runs only while its tab is open.
     const frame = $('tachFrame'), want = name === 'tach' ? '/tach?phone=1' : 'about:blank';
     if (frame && frame.getAttribute('src') !== want) frame.setAttribute('src', want);
+    // v0.5.5: the same for the Overview cluster (v0.5.6: the cluster is the home page, /).
+    const cf = $('clusterFrame'), cwant = name === 'dash' ? '/?embed=1' : 'about:blank';
+    if (cf && cf.getAttribute('src') !== cwant) cf.setAttribute('src', cwant);
     if (changed) {
       window.scrollTo(0, 0);
       st.rdErr = '';
@@ -1727,37 +1547,6 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
   function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
   function fmt(x) { const r = Math.round(x); return String(r === 0 ? 0 : r); }
 
-  function show(t, text, sr) {
-    const nd = text === null;
-    t.tile.classList.toggle('nd', nd);
-    setText(t.v, nd ? '--' : text);
-    setText(t.s, nd ? 'No data' : sr);
-  }
-  function setBar(node, frac) {
-    const w = frac === null ? '0%' : (Math.max(0, Math.min(1, frac)) * 100).toFixed(1) + '%';
-    if (node.dataset.w !== w) { node.dataset.w = w; node.style.width = w; }
-  }
-  function band(x, b) {
-    if (x < b[0]) return ['cold', 'Cold'];
-    if (x < b[1]) return ['ok', 'OK'];
-    if (x < b[2]) return ['warm', 'Warm'];
-    return ['hot', 'Hot'];
-  }
-  function showTemp(t, bandNode, x, bands) {
-    if (x === null) {
-      show(t, null);
-      t.tile.dataset.band = 'nd';
-      setText(bandNode, 'No data');
-      bandNode.className = 'bw';
-      return;
-    }
-    const bw = band(x, bands);
-    show(t, fmt(x), fmt(x) + ' degrees Celsius, ' + bw[1]);
-    t.tile.dataset.band = bw[0];
-    setText(bandNode, bw[1]);
-    bandNode.className = 'bw ' + bw[0];
-  }
-
   function ageText() {
     if (!st.conf) {
       return st.conn === 'offline'
@@ -1798,69 +1587,6 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     el.dAge.classList.toggle('warn', !!age);
     el.dAge.title = age === 'No telemetry' ? 'This display firmware sends no telemetry' : age;
 
-    // Fill width is the exact clamped fraction of the raw value (not the rounded text),
-    // so any change moves it proportionally. No data -> width 0, never a full bar.
-    const rpm = val('rpm');
-    show(tl.rpm, rpm === null ? null : fmt(rpm), rpm === null ? '' : fmt(rpm) + ' RPM');
-    el.tach.classList.toggle('nd', rpm === null);
-    const frac = rpm === null ? null : Math.max(0, Math.min(1, rpm / RPM_MAX));
-    const fw = frac === null ? '0%' : (frac * 100).toFixed(4) + '%';
-    if (el.rpmFill.dataset.w !== fw) {
-      el.rpmFill.dataset.w = fw;
-      el.rpmFill.style.width = fw;
-    }
-    el.rpmFill.dataset.frac = frac === null ? '' : frac.toFixed(6);
-    el.rpmTrack.dataset.zone = rpm === null ? 'nd' : rpm >= RPM_RED ? 'red' : rpm >= RPM_YEL ? 'yel' : 'norm';
-
-    const spd = val('speedKmh');
-    show(tl.spd, spd === null ? null : fmt(spd), spd === null ? '' : fmt(spd) + ' kilometres per hour');
-
-    const fuel = val('fuelLitres');
-    show(tl.fuel, fuel === null ? null : fuel.toFixed(1), fuel === null ? '' : 'Estimated ' + fuel.toFixed(1) + ' litres');
-
-    // Neutral and the gap between gears stay blank while car data is live, so the
-    // tile does not flash N or -- during every shift. No car data at all still shows --.
-    const g = val('gear');
-    const gBlank = T !== null && (g === null || g === 'N');
-    if (gBlank) {
-      tl.gear.tile.classList.remove('nd');
-      setText(tl.gear.v, '');
-      setText(tl.gear.s, g === 'N' ? 'Neutral' : 'No gear');
-    } else {
-      show(tl.gear, g, g === 'R' ? 'Reverse' : 'Gear ' + g);
-    }
-    tl.gear.tile.classList.toggle('rev', g === 'R');
-    setText(el.gearX, g === null && !gBlank ? 'No data' : '');
-
-    showTemp(tl.oil, el.oilB, val('oilC'), OIL_BANDS);
-    showTemp(tl.cool, el.coolB, val('coolantC'), COOL_BANDS);
-
-    const thr = val('throttlePct');
-    show(tl.thr, thr === null ? null : fmt(thr), thr === null ? '' : fmt(thr) + ' percent');
-    setBar(el.thrF, thr === null ? null : thr / 100);
-
-    const brk = val('brakeKpa');
-    show(tl.brk, brk === null ? null : fmt(brk), brk === null ? '' : fmt(brk) + ' kilopascal');
-    setBar(el.brkF, brk === null ? null : brk / BRAKE_FULL_KPA);
-
-    const clu = val('clutch');
-    show(tl.clu, clu === null ? null : (clu ? 'Down' : 'Up'), clu ? 'Pedal pressed' : 'Pedal released');
-    tl.clu.tile.classList.toggle('down', clu === true);
-
-    let msg = '';
-    let hint = '';
-    if (off) {
-      msg = c ? 'Lost contact with the display' : 'Cannot reach the display';
-      hint = 'This phone has no working Wi‑Fi link to the display. Join the network shown on the display, then tap Retry now.';
-    } else if (!c) {
-      msg = 'Contacting the display…';
-    }
-    el.banner.hidden = !msg;
-    el.banner.classList.toggle('bad', off);
-    setText(el.bMsg, msg);
-    setText(el.bHint, hint);
-    el.bHint.hidden = !hint;
-    el.dRetry.hidden = !off;
   }
 
   function ageStr(ms) { return ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(1) + ' s'; }
@@ -2016,10 +1742,34 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
       el.knob.style.display = 'none';
       el.range.setAttribute('aria-valuetext', 'Unknown');
     }
-    el.range.disabled = !on;
-    el.slider.classList.toggle('off', !on);
-    el.down.disabled = !on || want === null || want <= 1;
-    el.up.disabled = !on || want === null || want >= 16;
+    const sh = shiftState();
+    const slide = on && !sh.on;
+    el.range.disabled = !slide;
+    el.slider.classList.toggle('off', !slide);
+    el.down.disabled = !slide || want === null || want <= 1;
+    el.up.disabled = !slide || want === null || want >= 16;
+    if (sh.on && conf !== null) {
+      el.bstate.textContent = 'Knob sets it';
+      el.num.textContent = sh.lcd === null ? '--' : String(sh.lcd);
+      el.to.textContent = '';
+    }
+
+    const sk = stale ? '' : null;
+    if (!c || !sh.known) {
+      setChip(el.knobV, c ? 'Not in this firmware' : '—', '');
+      setChip(el.knobOnV, '—', '');
+      setChip(el.ledV, '—', '');
+    } else {
+      setChip(el.knobV, sh.mv === null ? 'No reading' : (sh.pct === null ? '--' : sh.pct + ' %') + ' · ' + sh.mv + ' mV' + (sh.lcd === null ? '' : ' · screen ' + sh.lcd), sk === null ? 'note' : sk);
+      setChip(el.knobOnV, sh.on ? 'On' : 'Off', sk === null ? (sh.on ? 'ok' : '') : sk);
+      const scale = sh.scale === null ? '' : ' · ' + sh.scale.toFixed(1) + ' %';
+      setChip(el.ledV, sh.mode === 'demo' ? 'Demo: ' + (sh.step || '?') + scale : 'Off', sk === null ? (sh.mode === 'demo' ? 'warn' : '') : sk);
+    }
+    const busy = !!st.inflight;
+    el.knobBtn.disabled = !on || !sh.known || busy;
+    el.knobBtn.textContent = sh.on ? 'Use the slider' : 'Use knob';
+    el.ledDemo.disabled = !on || !sh.known || busy || sh.mode === 'demo';
+    el.ledOff.disabled = !on || !sh.known || busy || sh.mode !== 'demo';
 
     el.retry.hidden = st.conn !== 'offline';
     el.age.textContent = ageText();
@@ -2068,11 +1818,13 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
   }
   el.hud.addEventListener('click', () => setHud(!el.app.classList.contains('mirror'), true));
   let hud = false;
-  try { hud = localStorage.getItem(HUD_KEY) === '1'; } catch (_) { /* default off */ }
+  // In a bare view the cluster mirrors the whole frame itself, so the page's own mirror stays off.
+  if (!BARE) { try { hud = localStorage.getItem(HUD_KEY) === '1'; } catch (_) { /* default off */ } }
   setHud(hud, false);
 
   let initial = 'dash';
-  try { const t = sessionStorage.getItem(TAB_KEY); if (TABS.indexOf(t) >= 0) initial = t; } catch (_) { /* default */ }
+  if (BARE) { initial = VIEW; el.app.classList.add('bare'); }
+  else { try { const t = sessionStorage.getItem(TAB_KEY); if (TABS.indexOf(t) >= 0) initial = t; } catch (_) { /* default */ } }
   selectTab(initial, false);
   poll();
 })();

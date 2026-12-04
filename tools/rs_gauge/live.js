@@ -1,5 +1,13 @@
 // RS gauge live layers. CFG.pos has one row per 10 rpm: [barX, barY, barPhi, redX, redY, redPhi].
 // A clip path's local +x side is "after" its edge.
+// Skip DOM writes that would not change anything. The phone feeds the gauge ten times a second and
+// most attributes (ignition look, red zone, digit colours, block visibility) stay the same between samples;
+// an unchanged setAttribute still costs the browser style work. Applies to every script on the page.
+(function () {
+  const set = Element.prototype.setAttribute, rem = Element.prototype.removeAttribute;
+  Element.prototype.setAttribute = function (n, v) { v = String(v); if (this.getAttribute(n) !== v) set.call(this, n, v); };
+  Element.prototype.removeAttribute = function (n) { if (this.hasAttribute(n)) rem.call(this, n); };
+})();
 (function () {
   const $ = (id) => document.getElementById(id);
   const svg = document.querySelector('#g svg');
@@ -10,7 +18,7 @@
     return a.map((v, k) => v + (b[k] - v) * t);
   }
   const tf = (x, y, phi) => `translate(${x.toFixed(2)},${y.toFixed(2)}) rotate(${phi.toFixed(2)})`;
-  const st = { rpm: 0.9, redline: 7.5, on: true, sweep: false, flashOn: false };
+  const st = { rpm: 0.9, redline: 7.5, on: true, sweep: false, flashOn: false, armed: false };
 
   function setRedline(R) {
     const p = pose(R), t = tf(p[3], p[4], p[5]);
@@ -27,8 +35,9 @@
     $('fbp').setAttribute('transform', tf(p[0], p[1], p[2]));
     // five fixed blocks, on/off; block i lights at R - CFG.blocks[i]
     let lit = 0;
-    CFG.blocks.forEach((off, i) => { const on = st.on && rpm >= R - off; if (on) lit++; const v = on ? 'visible' : 'hidden'; $('b' + i).setAttribute('visibility', v); $('t' + i).setAttribute('visibility', v); });
+    CFG.blocks.forEach((off, i) => { const on = st.on && rpm >= R - off; if (on) lit++; $('b' + i).setAttribute('visibility', on ? 'visible' : 'hidden'); });   // no tint copies on the bar
     const armed = lit === CFG.blocks.length;                      // all five lit: time to shift
+    st.armed = armed;
     $('flash').setAttribute('visibility', armed && st.flashOn ? 'visible' : 'hidden');
   }
   function setIgnition(on) {
@@ -51,7 +60,8 @@
   }
   ['rpm', 'oil', 'rl', 'car', 'ign'].forEach((id) => $(id).addEventListener('input', render));
   $('car').addEventListener('change', render); $('ign').addEventListener('change', render);
-  setInterval(() => { st.flashOn = !st.flashOn; setLive(st.rpm, st.redline); }, 500 / CFG.flashHz);
+  // the flash clock only redraws while all five lights are lit (not 8 times a second always)
+  setInterval(() => { st.flashOn = !st.flashOn; if (st.armed) setLive(st.rpm, st.redline); }, 500 / CFG.flashHz);
   let t0 = 0;
   function tick(ts) {
     if (!st.sweep) return;

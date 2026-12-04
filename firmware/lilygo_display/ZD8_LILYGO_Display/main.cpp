@@ -1,10 +1,13 @@
-// ZD8 LILYGO display v0.5.1, 2026-12-02, tach page (LCD start page and phone Tach tab) with Welcome and Wake animations; v0.5.1 lets the phone page show the Tach tab frame. Standard 1.9-inch LILYGO T-Display-S3.
+// ZD8 LILYGO display v0.5.9, 2026-12-03, tach page (LCD start page and phone Tach tab) with Welcome and Wake animations; v0.5.1 lets the phone page show the Tach tab frame; v0.5.2 stops the phone Tach page flashing at full size while it loads; v0.5.3: rail 14.0, faint shift ghost with a thin outline, white bar over the shift lights, fewer phone redraws; v0.5.4: shift light bench test, brightness knob on GPIO1 and an APA102 LED demo on GPIO11/12 from phone Settings; v0.5.5: the phone Overview tab is the latency-optimized cluster (/cluster) with a full screen option; v0.5.6: the cluster is the phone home page (/), tap the left third for the next page (Overview, Tach, Alcy1, Readings) and the right third for the menu (Return, Full screen, display settings), the full remote moves to /remote; v0.5.7: phone replies go out without the Nagle wait (TCP_NODELAY), about 40 ms faster per update on Android; v0.5.8: the phone cluster asks up to 50 times a second (20 ms gap, was 40); v0.5.9: the LILYGO pushes the state to the phone cluster over a WebSocket (/ws) after every display frame, polling stays as the fallback; v0.5.10: the phone is signed up for push on its first keep-alive text (the server does not report the handshake to the route); v0.5.11: two cores. Core 0, next to the radio, takes every gateway packet (and all USB) as it arrives and pushes the new reading to the phone at once; core 1 runs the LCD frames, knob, shift lights and buttons; v0.5.12: an LCD frame no longer pushes the same reading again, only a demo drive, a phone setting, a link state change or a 250 ms keep-alive. Standard 1.9-inch LILYGO T-Display-S3.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_timer.h>
 #include <esp_arduino_version.h>
 #include <esp_heap_caps.h>
 #include <TFT_eSPI.h>
+#include <SPI.h>
+#include <atomic>
+#include <freertos/semphr.h>
 #if ESP_ARDUINO_VERSION_MAJOR >= 4
 #include "broadcast_receiver_psa.h"
 #else
@@ -18,6 +21,7 @@
 #include "lilygo_replay.h"
 #include "remote_server.h"
 #include "tach_lcd.h"
+#include "shift_light.h"
 #if !defined(CONFIG_IDF_TARGET_ESP32S3) || !defined(USER_SETUP_ID) || USER_SETUP_ID != 206
 #error "Select LilyGo T-Display-S3 and TFT_eSPI Setup206 (ST7789 parallel LCD)."
 #endif
@@ -50,7 +54,19 @@ portMUX_TYPE backlightLock=portMUX_INITIALIZER_UNLOCKED;
 uint32_t usbErrors=0;
 Time nextFrame=0,modeAt=0,lastReport=0,heldSince=-1,nextSince=-1;
 bool switched=false,advanced=false;
+// v0.5.11: the model, receiver, replay, playback and state are shared by the two cores. Every use holds
+// dataLock, briefly: the drawing loop copies the screen under it and draws from the copy.
+SemaphoreHandle_t dataLock=nullptr;
+struct Hold{Hold(){xSemaphoreTake(dataLock,portMAX_DELAY);}~Hold(){xSemaphoreGive(dataLock);}};
+std::atomic<bool> redraw{false};   // a new source: draw at once
+uint32_t shownChange=0;            // the phone control change the loop has applied
+constexpr Time kFramePushMs=250;   // v0.5.12: longest gap between pushes when no packet arrives
 UsbLine writing{};size_t written=0;
+// v0.5.4 shift light bench test: knob on GPIO1, APA102 strip on FSPI (GPIO11 data, GPIO12 clock).
+SPIClass ledSpi(FSPI);
+shiftlight::Knob knob;
+Time knobAt=0,ledAt=0,demoAt=0;
+lilygo::Leds ledMode=lilygo::Leds::Off;
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 void onReceive(const esp_now_recv_info_t* info,const uint8_t* bytes,int size){
@@ -75,23 +91,25 @@ void pumpUsb(){
   written+=Serial.write(reinterpret_cast<const uint8_t*>(writing.text)+written,n);
   if(written==writing.size)writing.size=0;
 }
-void receive(){
-  Incoming item{};
-  for(int n=0;n<32&&incoming&&xQueueReceive(incoming,&item,0)==pdTRUE;++n){
-    if(state.source!=lilygo::Source::Gateway||item.rx<modeAt)continue;
-    uint8_t data[zd8::kMaxPacket];
-    const size_t bytes=cipher.open(item.bytes,item.size,data,sizeof(data));
-    if(!bytes){++authFail;continue;}
-    zd8::Packet p{};if(!zd8::decode(data,bytes,p)){++malformed;continue;}
-    portENTER_CRITICAL(&rxLock);const uint32_t lost=drops;portEXIT_CRITICAL(&rxLock);
-    if(!receiver.accept(model,p,item.rx,lost!=consumedDrops))continue;
+// Core 0: one radio packet. Decryption and decoding run outside the lock; the model update inside it.
+bool take(const Incoming& item){
+  uint8_t data[zd8::kMaxPacket];
+  const size_t bytes=cipher.open(item.bytes,item.size,data,sizeof(data));
+  if(!bytes){++authFail;return false;}
+  zd8::Packet p{};if(!zd8::decode(data,bytes,p)){++malformed;return false;}
+  portENTER_CRITICAL(&rxLock);const uint32_t lost=drops;portEXIT_CRITICAL(&rxLock);
+  {
+    Hold h;
+    if(state.source!=lilygo::Source::Gateway||item.rx<modeAt)return false;
+    if(!receiver.accept(model,p,item.rx,lost!=consumedDrops))return false;
     consumedDrops=lost;++packets;frames+=p.count;
-    if(Serial){
-      UsbLine l{};l.text[0]='P';l.text[1]=' ';constexpr char hex[]="0123456789abcdef";
-      for(size_t i=0;i<bytes;++i){l.text[2+2*i]=hex[data[i]>>4];l.text[3+2*i]=hex[data[i]&15];}
-      l.text[2+bytes*2]='\n';l.size=uint16_t(3+bytes*2);queueLine(l);
-    }
   }
+  if(Serial){
+    UsbLine l{};l.text[0]='P';l.text[1]=' ';constexpr char hex[]="0123456789abcdef";
+    for(size_t i=0;i<bytes;++i){l.text[2+2*i]=hex[data[i]>>4];l.text[3+2*i]=hex[data[i]&15];}
+    l.text[2+bytes*2]='\n';l.size=uint16_t(3+bytes*2);queueLine(l);
+  }
+  return true;
 }
 // Tach inputs from the display's view. Ignition = car data within the last 3 s (live, loss or stale).
 // Gear rules: blank when unknown, while the clutch holds the previous gear, and in
@@ -113,9 +131,10 @@ void* tachAlloc(size_t n){
   return p?p:heap_caps_malloc(n,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
 }
 
+// Caller holds dataLock.
 void selectSource(lilygo::Source source,Time now) {
   state.source=source;
-  modeAt=nextFrame=now;
+  modeAt=now;redraw=true;
   model.resetSession();
   receiver.reset();
   replay.end();
@@ -128,25 +147,31 @@ void reply(const char* text) {
   line.size=uint16_t(snprintf(line.text,sizeof(line.text),"%s\n",text));
   queueLine(line);
 }
-void replayLine(const char* line,Time now) {
+// Core 0. Returns true when a recorded packet reached the model.
+bool replayLine(const char* line,Time now) {
+  Hold h;
+  bool took=false;
   const bool ok=replay.handle(line,now,[&] {
     selectSource(lilygo::Source::Usb,now);
     if(usb)xQueueReset(usb);
   },[&](const zd8::Packet& packet,Time rx) {
-    if(receiver.accept(model,packet,rx)) {++packets; frames+=packet.count;}
+    if(receiver.accept(model,packet,rx)) {++packets; frames+=packet.count; took=true;}
   },reply);
   if(!ok)++usbErrors;
+  return took;
 }
-void readUsb() {
+bool readUsb() {
   uint8_t chunk[256];
+  bool took=false;
   // Up to one sender window per iteration; handle radio, controls and drawing between windows.
   for(unsigned i=0;i<18;++i) {
     const int available=Serial.available();
     if(available<=0)break;
     const size_t n=Serial.read(chunk,std::min<size_t>(sizeof(chunk),size_t(available)));
     if(!n)break;
-    for(size_t j=0;j<n;++j)lines.feed(chunk[j],[](const char* s){replayLine(s,clockMs());});
+    for(size_t j=0;j<n;++j)lines.feed(chunk[j],[&](const char* s){took|=replayLine(s,clockMs());});
   }
+  return took;
 }
 void setBacklight(uint8_t level) {
   if(level==backlight)return;
@@ -161,11 +186,51 @@ void setBacklight(uint8_t level) {
   portEXIT_CRITICAL(&backlightLock);
   backlight=level;
 }
+uint8_t screenLevel(){
+  return state.controls.knob&&std::isfinite(knob.x)?shiftlight::lcdStep(knob.x):state.controls.brightness;
+}
+void sendLeds(const shiftlight::Rgb* px){
+  uint8_t bytes[shiftlight::frameBytes(shiftlight::kLeds)];
+  const size_t n=shiftlight::frame(px,shiftlight::kLeds,bytes,sizeof(bytes));
+  if(!n)return;
+  ledSpi.beginTransaction(SPISettings(shiftlight::kSpiHz,MSBFIRST,SPI_MODE0));
+  ledSpi.writeBytes(bytes,n);
+  ledSpi.endTransaction();
+}
+// Knob every 20 ms. LEDs every 20 ms in the demo; when off, an all-off frame every 500 ms clears
+// any colours a strip shows when it is plugged in after the display.
+void shiftLight(Time now){
+  if(now-knobAt>=Time(shiftlight::kSampleMs)){
+    const float dt=knobAt?float(now-knobAt):float(shiftlight::kSampleMs);
+    knobAt=now;
+    knob.sample(float(analogReadMilliVolts(shiftlight::kKnobPin)),dt);
+    {
+      Hold h;
+      auto& k=state.shift;
+      k.mv=std::isfinite(knob.mv)?int32_t(std::lround(knob.mv)):-1;
+      k.x=knob.x;
+      k.lcd=std::isfinite(knob.x)?shiftlight::lcdStep(knob.x):0;
+      k.led=shiftlight::ledScale(state.controls.knob&&std::isfinite(knob.x)?knob.x:shiftlight::kFixedLedX);
+    }
+    if(state.controls.knob)setBacklight(screenLevel());
+  }
+  const bool demo=ledMode==lilygo::Leds::Demo;
+  if(now-ledAt<Time(demo?shiftlight::kSampleMs:500))return;
+  ledAt=now;
+  shiftlight::Rgb px[shiftlight::kLeds]{};
+  if(demo){
+    const char* step=shiftlight::demo(uint32_t(now-demoAt),px,shiftlight::kLeds);
+    for(auto& p:px)p=shiftlight::scaled(p,state.shift.led);
+    Hold h;state.shift.step=step;
+  }else{Hold h;state.shift.step="off";}
+  sendLeds(px);
+}
 void buttons(Time now){
   if(digitalRead(BUTTON_2)==LOW){
     if(heldSince<0)heldSince=now;
     if(!switched&&now-heldSince>=1000){
       switched=true;joinScreen=false;
+      Hold h;
       selectSource(state.source==lilygo::Source::Gateway?lilygo::Source::Demo:lilygo::Source::Gateway,now);
     }
   }else{heldSince=-1;switched=false;}
@@ -173,6 +238,7 @@ void buttons(Time now){
     if(nextSince<0)nextSince=now;
     if(!advanced&&now-nextSince>=40){
       advanced=true;
+      Hold h;
       if(state.source==lilygo::Source::Demo)playback.start(model,playback.current()+1);
       else joinScreen=!joinScreen;
       nextFrame=now;
@@ -181,17 +247,50 @@ void buttons(Time now){
 }
 void report(Time now){
   if(!Serial||now-lastReport<1000)return;lastReport=now;
+  Hold h;
   portENTER_CRITICAL(&rxLock);const uint32_t lost=drops,peer=wrongPeer,len=wrongLength;portEXIT_CRITICAL(&rxLock);
   UsbLine msg{};
   const int n=snprintf(msg.text,sizeof(msg.text),
-    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.5.1 source=%s page=%s brightness=%u remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu\n",
+    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.5.12 source=%s page=%s brightness=%u knob=%s knob_mv=%ld leds=%s remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu push=%d push_sent=%lu push_dropped=%lu\n",
     (unsigned long)(boot>>32),(unsigned long)boot,(unsigned long)now,
     state.source==lilygo::Source::Demo?"DEMO":state.source==lilygo::Source::Usb?"USB_REPLAY":!ready?"RADIO_ERROR":"RADIO",
-    lilygo::sourceName(state.source),lilygo::pageName(state.controls.page),unsigned(backlight),unsigned(remote_server::running),
+    lilygo::sourceName(state.source),lilygo::pageName(state.controls.page),unsigned(backlight),state.controls.knob?"on":"off",(long)state.shift.mv,
+    ledMode==lilygo::Leds::Demo?"demo":"off",unsigned(remote_server::running),
     (unsigned long)packets,(unsigned long)frames,(unsigned long)receiver.sequence.gaps,(unsigned long)receiver.sequence.rejected,
     (unsigned long)lost,(unsigned long)usbDrops,(unsigned long)(malformed+len),(unsigned long)peer,(unsigned long)authFail,(unsigned long)lateDraws,
-    (unsigned long)usbErrors);
+    (unsigned long)usbErrors,remote_server::pushCount.load(),(unsigned long)remote_server::pushSent,(unsigned long)remote_server::pushDropped);
   if(n>0&&n<int(sizeof(msg.text))){msg.size=uint16_t(n);queueLine(msg);}
+}
+// Core 0: show the newest reading and push it to the phone now, not at the next LCD frame.
+void publishNow(){
+  Hold h;
+  const Time now=clockMs();
+  const bool usbSource=state.source==lilygo::Source::Usb;
+  const Time viewAt=usbSource?replay.viewTime(now):now;
+  model.refresh(usbSource?replay.modelTime(now):now,viewAt);
+  state.view=model.screen.view;
+  state.fuelPercent=receiver.fuelPercent(viewAt);
+  remote_server::publish(state,shownChange,receiver.readings,model.screen,viewAt,now);
+}
+// v0.5.11 core 0 task, beside the radio: it wakes the moment a gateway packet is queued, puts it in the
+// model and pushes the reading to the phone. It also owns USB (replay input and every line out), so a
+// frame being drawn on core 1 never holds up a packet, a reply or a report.
+void dataTask(void*){
+  for(;;){
+    Incoming item{};
+    bool took=false;
+    if(xQueueReceive(incoming,&item,pdMS_TO_TICKS(2))==pdTRUE){
+      took|=take(item);
+      for(int n=0;n<31&&xQueueReceive(incoming,&item,0)==pdTRUE;++n)took|=take(item);
+    }
+    took|=readUsb();
+    if(took)publishNow();
+    for(int n=0;n<8&&usb&&(writing.size||uxQueueMessagesWaiting(usb));++n){
+      const size_t before=written;const uint16_t size=writing.size;
+      pumpUsb();
+      if(writing.size==size&&written==before&&size)break;   // USB full; try again next round
+    }
+  }
 }
 }
 void setup(){
@@ -200,53 +299,85 @@ void setup(){
   Serial.setRxBufferSize(8192);Serial.begin(115200);Serial.setTxTimeoutMs(0);
   display.init();display.setRotation(1);display.setSwapBytes(true);display.fillScreen(TFT_BLACK);
   setBacklight(state.controls.brightness);
+  analogSetPinAttenuation(shiftlight::kKnobPin,ADC_11db);
+  ledSpi.begin(shiftlight::kClockPin,-1,shiftlight::kDataPin,-1);
   // Keep the radio's internal heap available. The board normally provides 8 MB of OPI PSRAM.
   framebuffer=static_cast<uint16_t*>(heap_caps_malloc(320*170*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
   if(!framebuffer)framebuffer=static_cast<uint16_t*>(heap_caps_malloc(320*170*2,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
   if(!framebuffer){display.setCursor(0,15);display.print("ZD8 display: enable OPI PSRAM");return;}
-  incoming=xQueueCreate(64,sizeof(Incoming));usb=xQueueCreate(32,sizeof(UsbLine));
+  incoming=xQueueCreate(64,sizeof(Incoming));usb=xQueueCreate(32,sizeof(UsbLine));dataLock=xSemaphoreCreateMutex();
+  if(!incoming||!usb||!dataLock){display.setCursor(0,15);display.print("ZD8 display: out of memory");framebuffer=nullptr;return;}
   boot=(uint64_t(esp_random())<<32)|esp_random();
   if(incoming&&kPairConfigured)ready=begin_radio(false)&&cipher.begin(kBroadcastKey)&&esp_now_register_recv_cb(onReceive)==ESP_OK;
   // About 1 MB of PSRAM for the tach masks; on failure the Tach page says so and the other pages still work.
   if(tachPage.begin(tachAlloc,heap_caps_free))tachPage.welcome(clockMs());
   remote_server::begin(kRadioChannel);
   nextFrame=clockMs();
+  xTaskCreatePinnedToCore(dataTask,"zd8-data",8192,nullptr,5,nullptr,0);
 }
+// Core 1: buttons, phone settings, knob, shift lights and LCD frames. Radio and USB are on core 0.
 void loop(){
   if(!framebuffer){delay(20);return;}
-  const Time pollAt=clockMs();buttons(pollAt);receive();readUsb();pumpUsb();
-  const Time now=clockMs();
+  buttons(clockMs());
+  Time now=clockMs();
   uint32_t changeId;
-  if(remote_server::pending(state.controls,changeId)) {
-    setBacklight(state.controls.brightness);joinScreen=false;nextFrame=now;
+  lilygo::Controls controls;
+  if(remote_server::pending(controls,changeId)) {
+    {Hold h;state.controls=controls;shownChange=changeId;}
+    setBacklight(screenLevel());joinScreen=false;nextFrame=now;
+    if(state.controls.leds!=ledMode){ledMode=state.controls.leds;demoAt=now;ledAt=0;}
   }
+  if(redraw.exchange(false))nextFrame=now;
+  shiftLight(now);
   if(now>=nextFrame){
     const unsigned due=unsigned((now-nextFrame)/50)+1;
     if(due>1)lateDraws+=due-1;
-    if(state.source==lilygo::Source::Demo){for(unsigned i=0;i<std::min(8U,due);++i)playback.tick(model);}
-    else {
-      model.screen.frame+=due-1;
-      if(state.source==lilygo::Source::Usb)model.tick(replay.modelTime(now),replay.viewTime(now));
-      else model.tick(now);
+    // Tick the model and copy the screen under the lock; draw from the copy, so core 0 never waits for a draw.
+    static raijin::Screen screen;
+    lilygo::Source source;
+    lilygo::Page page;
+    {
+      Hold h;
+      now=clockMs();
+      source=state.source;page=state.controls.page;
+      if(source==lilygo::Source::Demo){for(unsigned i=0;i<std::min(8U,due);++i)playback.tick(model);}
+      else {
+        model.screen.frame+=due-1;
+        if(source==lilygo::Source::Usb)model.tick(replay.modelTime(now),replay.viewTime(now));
+        else model.tick(now);
+      }
+      screen=model.screen;
+      state.view=model.screen.view;
+      const Time viewAt=source==lilygo::Source::Usb?replay.viewTime(now):now;
+      state.fuelPercent=receiver.fuelPercent(viewAt);
     }
     nextFrame+=Time(due)*50;
     if(joinScreen && remote_server::running)lilygo_ui::drawJoin(framebuffer,remote_server::network,remote_server::passphrase);
-    else if(state.controls.page==lilygo::Page::Raijin)raijin::render(framebuffer,model.screen);
-    else if(state.controls.page==lilygo::Page::Tach){
-      tachPage.draw(framebuffer,tachInput(model.screen.view),now);
+    else if(page==lilygo::Page::Raijin)raijin::render(framebuffer,screen);
+    else if(page==lilygo::Page::Tach){
+      tachPage.draw(framebuffer,tachInput(screen.view),now);
       if(!tachPage.ready()){raijin::Canvas canvas(framebuffer);canvas.text("TACH: NOT ENOUGH MEMORY",160,90,12,raijin::red,raijin::Center);}
     }
-    else lilygo_ui::drawPage(framebuffer,model.screen,state.controls.page==lilygo::Page::Gear,lilygo::sourceName(state.source));
-    if((joinScreen && !remote_server::running) || (!joinScreen && state.source==lilygo::Source::Gateway && !ready)){
+    else lilygo_ui::drawPage(framebuffer,screen,page==lilygo::Page::Gear,lilygo::sourceName(source));
+    if((joinScreen && !remote_server::running) || (!joinScreen && source==lilygo::Source::Gateway && !ready)){
       raijin::Canvas canvas(framebuffer);
       canvas.rect(0,133,320,20,0x2a0710);
       canvas.text(joinScreen?"WIFI INIT FAILED":kPairConfigured?"RADIO INIT FAILED":"PAIRING REQUIRED",160,147,12,raijin::red,raijin::Center);
     }
     display.pushImage(0,0,320,170,framebuffer);
-    state.view=model.screen.view;
-    const Time viewAt=state.source==lilygo::Source::Usb?replay.viewTime(now):now;
-    state.fuelPercent=receiver.fuelPercent(viewAt);
-    remote_server::publish(state,changeId,receiver.readings,model.screen,viewAt,now);
+    // v0.5.12: core 0 already pushed every packet, so a frame pushes only what changed without one: the
+    // demo drive, a phone setting, a link state change (Stale, Lost), and at least every 250 ms for the
+    // knob and as the phone's keep-alive. Otherwise the frame only stores the state for polling.
+    {
+      Hold h;
+      static uint32_t pushedChange=0;
+      static raijin::Link pushedLink=raijin::Link::Wait;
+      const Time viewAt=state.source==lilygo::Source::Usb?replay.viewTime(now):now;
+      const bool push=state.source==lilygo::Source::Demo||shownChange!=pushedChange||state.view.link!=pushedLink||
+                      now-remote_server::pushedAt.load()>=kFramePushMs;
+      if(push){pushedChange=shownChange;pushedLink=state.view.link;}
+      remote_server::publish(state,shownChange,receiver.readings,model.screen,viewAt,now,push);
+    }
   }
-  report(now);pumpUsb();delay(1);
+  report(now);delay(1);
 }

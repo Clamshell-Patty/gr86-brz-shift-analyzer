@@ -47,11 +47,20 @@ def polyline(pts):
 # Frame: the ignition-off reference photo, fully corrected (lens bending k1, camera pitch/yaw/roll at f=1750).
 # Direct = measured on that frame. Mapped = an earlier fit carried into it (rms 0.7 px).
 G = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "geom.json")))
-RAIL_W = 14.9                         # direct 15.13, mapped 14.71
-RAIL_Y = 115.03                       # direct: 107.46 .. 122.59, level
-DIAG = line_from_normal(53.268, 404.76)   # direct rail centre (mapped 53.099)
-KNEE_R = G["KNEE_R"]
-END_C = P(*G["END_C"]); END_DIR = unit(G["END_ANG"])
+# Rail width 14.0 all round. Measured per column on the reference photo (half-brightness width, 20 columns:
+# median 14.1, 13.5 .. 15.2); an earlier 15.13 was a median over 400 columns of a rail tilted 1.8 units in
+# the photo, which smeared it wider. The OUTER edge stays where it was (centre lines, knee radius and end
+# piece move by half the difference); the inner edge moves out by RAIL_TRIM and the rpm bar takes up that
+# space. Gaps stay as they were (INSET fixed below).
+RAIL_W_OLD = 14.9                             # direct 15.13, mapped 14.71
+RAIL_W = 14.0
+RAIL_TRIM = RAIL_W_OLD - RAIL_W               # 0.9
+RAIL_Y = 115.03 - RAIL_TRIM / 2               # old centre 115.03 (direct: 107.46 .. 122.59, level); outer edge 107.58 kept
+DIAG = line_from_normal(53.268, 404.76 - RAIL_TRIM / 2)   # old direct rail centre 404.76 (mapped 53.099; normal points inward)
+KNEE_R = G["KNEE_R"] + RAIL_TRIM / 2          # outer knee radius KNEE_R + RAIL_W/2 kept
+END_DIR = unit(G["END_ANG"])
+_en = P(-END_DIR[1], END_DIR[0]); _en = _en if _en[0] > 0 else -_en   # end piece normal, pointing outward (right)
+END_C = P(*G["END_C"]) - _en * (RAIL_TRIM / 2)                       # end piece outer edge kept
 END_BOTTOM = G["END_BOTTOM"]
 CAP_VERTEX_Y = G["V_OUT"][1]
 CAP_ARM = G["CAP_ARM"]
@@ -390,7 +399,7 @@ f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w}
 # thickness everywhere; the flash fills the whole inside of the outline with the same gap all round.
 # Photo fit (blurred bars, diagonal near 1k): gap = 0.175 rail widths, bar = 2.05 rail widths.
 # Everything below is an exact offset of the outline's inner edges, so all edges stay parallel.
-INSET = round(0.175 * RAIL_W, 2)                  # 2.61: gap between the outline and anything inside it
+INSET = round(0.175 * RAIL_W_OLD, 2)              # 2.61: gap between the outline and anything inside it (kept when the rail narrowed)
 # Red zone close-up: the red blade's bottom is level with the 8000 end piece's bottom
 # and its right edge runs straight down the end piece, so the bar ends at END_BOTTOM on the horizontal.
 # Kept uniform on the diagonal too (the idle photo suggests ~30.5 there; one thickness by choice).

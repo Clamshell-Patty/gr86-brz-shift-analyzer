@@ -29,7 +29,9 @@ for the R switch.
 
 ## In development: shift light
 
-Parts selected for a 40-LED shift light driven by the LILYGO, not yet built:
+A 10-LED version runs on a breadboard: see the [shift light breadboard test](guides/shift-light-breadboard.md)
+for its wiring, drawing and full parts list (SparkFun TXB0104 breakout, 20 kΩ pot module, resistors and
+capacitors). Parts selected for the 40-LED shift light driven by the LILYGO, not yet built:
 
 | Part | Product |
 |---|---|

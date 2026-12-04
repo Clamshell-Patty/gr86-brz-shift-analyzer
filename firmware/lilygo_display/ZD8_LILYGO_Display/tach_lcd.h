@@ -59,7 +59,7 @@ inline bool rleDecode(const uint8_t* src, size_t n, uint8_t* dst, size_t count) 
 struct Px {
   uint16_t i;          // y * W + x
   uint16_t sweep;      // rpm (x1) at which the bar edge, the wake scan and the reveal pass this pixel
-  uint8_t outline, dots, digits, ready, off, red75, red40, bar, flash, blocks, ro, digit;
+  uint8_t outline, dots, digits, ready, off, red75, red40, bar, flash, blocks, ro, baredge, digit;
 };
 
 class Tach {
@@ -73,8 +73,8 @@ class Tach {
     const Src src[] = {{A::k_outline, sizeof A::k_outline}, {A::k_dots, sizeof A::k_dots}, {A::k_digits, sizeof A::k_digits},
                        {A::k_ready, sizeof A::k_ready}, {A::k_off, sizeof A::k_off}, {A::k_red75, sizeof A::k_red75},
                        {A::k_red40, sizeof A::k_red40}, {A::k_bar, sizeof A::k_bar}, {A::k_flash, sizeof A::k_flash},
-                       {A::k_blocks, sizeof A::k_blocks}, {A::k_rostatic, sizeof A::k_rostatic}};
-    constexpr int L = 11;
+                       {A::k_blocks, sizeof A::k_blocks}, {A::k_rostatic, sizeof A::k_rostatic}, {A::k_baredge, sizeof A::k_baredge}};
+    constexpr int L = 12;
     uint8_t* plane = static_cast<uint8_t*>(alloc(N * L));
     atlas_ = static_cast<uint8_t*>(alloc(N));
     words_ = static_cast<uint8_t*>(alloc(N));
@@ -99,7 +99,7 @@ class Tach {
       Px& p = px_[n_++];
       p.i = uint16_t(i);
       p.outline = v[0]; p.dots = v[1]; p.digits = v[2]; p.ready = v[3]; p.off = v[4]; p.red75 = v[5]; p.red40 = v[6];
-      p.bar = v[7]; p.flash = v[8]; p.blocks = v[9]; p.ro = v[10]; p.digit = 0;
+      p.bar = v[7]; p.flash = v[8]; p.blocks = v[9]; p.ro = v[10]; p.baredge = v[11]; p.digit = 0;
       const int x = int(i % W), y = int(i / W);
       for (int d = 0; d < 8; ++d) {
         const auto& b = A::kDigitBox[d];
@@ -274,17 +274,21 @@ class Tach {
         if (flash) c = mix(c, red, p.flash * inv);
         float cov = 0.f;
         if (barOn) cov = barA * clamp01((rpm - float(p.sweep)) / K + 0.5f);
+        // The ghost is a faint fill with a thin white outline (the
+        // bar's one-pixel rim and a thin line at the mark); the white bar covers the shift lights, no tint.
         if (markOn && p.bar) {
-          const float g = barA * clamp01((mark - float(p.sweep)) / K + 0.5f) - cov;
-          if (g > 0.f && rpm < mark) c = mix(c, white, g * A::kGhost * f.markA);
-          const float m = barA * clamp01(0.9f + 0.5f - std::fabs(float(p.sweep) - mark) / K);
-          c = mix(c, white, m * f.markA);
+          const float span = clamp01((mark - float(p.sweep)) / K + 0.5f), past = clamp01((rpm - float(p.sweep)) / K + 0.5f);
+          const float g = barA * span - cov;
+          if (g > 0.f && rpm < mark) {
+            c = mix(c, white, g * A::kGhost * f.markA);
+            c = mix(c, white, p.baredge * inv * span * (1.f - past) * A::kGhostLine * f.markA);
+          }
+          const float d = std::fabs(float(p.sweep) - mark) / K;
+          c = mix(c, white, barA * clamp01(1.f - d) * A::kGhostLine * f.markA);       // thin white mark line
           c = mix(c, white, cov);
-          if (bk && lit[bk - 1]) c = mix(c, rgb(A::kBlockRgb[bk - 1]), A::kTintOpacity * bA * cov);
-          c = mix(c, black, m * cov * f.markA);
+          c = mix(c, black, barA * clamp01(0.9f + 0.5f - d) * cov * f.markA);        // black mark on the bar (blip)
         } else {
           c = mix(c, white, cov);
-          if (bk && lit[bk - 1]) c = mix(c, rgb(A::kBlockRgb[bk - 1]), A::kTintOpacity * bA * cov);
         }
         for (int g = 1; g <= 6; ++g) {
           if (f.lineOp[g] <= 0.f || !p.bar) continue;

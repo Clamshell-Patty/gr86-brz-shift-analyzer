@@ -237,6 +237,10 @@ def main(dst):
     # blocks packed: (index+1) << 5 | coverage (0..31)
     bk = np.stack([masks[f"b{i}"] for i in range(5)]); which = bk.argmax(0); cov = bk.max(0)
     blocks = np.where(cov > 0.5 / 31, ((which + 1) << 5) | np.round(cov * 31).astype(int), 0).astype(np.uint8).ravel()
+    # The ghost's thin outline. On the LCD it is the bar's inner rim, one pixel wide: the bar's
+    # coverage minus its 3 x 3 minimum (1 on the edge pixels, 0 inside and outside).
+    from scipy.ndimage import minimum_filter
+    masks["baredge"] = np.clip(masks["bar"] - minimum_filter(masks["bar"], size=3, mode="constant"), 0, 1)
     trace = trace_list()
     pos = [row[:3] for row in live.POS]
     step = np.median([math.hypot(pos[i + 1][0] - pos[i][0], pos[i + 1][1] - pos[i][1]) for i in range(len(pos) - 1)])
@@ -253,7 +257,7 @@ def main(dst):
            f"constexpr float kRpmPerPx = {rpm_per_px:.2f}f;   // bar edge travel, for edge smoothing",
            f"constexpr float kKneeX = {kx:.2f}f, kKneeY = {ky:.2f}f, kDiagDx = {dx:.5f}f, kDiagDy = {dy:.5f}f;"]
     sizes = {}
-    for name in ("outline", "dots", "digits", "ready", "off", "red75", "red40", "bar", "flash", "rostatic"):
+    for name in ("outline", "dots", "digits", "ready", "off", "red75", "red40", "bar", "flash", "rostatic", "baredge"):
         data = rle(u8(masks[name])); sizes[name] = len(data)
         out.append(carr(f"k_{name}", data))
     for name, arr in (("blocks", blocks), ("atlas", u8(atlas)), ("words", u8(words))):
@@ -288,10 +292,10 @@ def main(dst):
     out.append(f"static const float kBlockAt[5] = {{" + ",".join(f"{live.BLOCK_REF_REDLINE - r:.3f}f" for _, r in live.BLOCKS) + "};   // block i lights at redline - this")
     out.append(f"constexpr uint8_t kRed[3] = {{{hexrgb(gen.RED_HI)}}}, kOffInk[3] = {{{hexrgb(gen.INK['off'])}}}, kOrange[3] = {{{hexrgb(readout.GEAR_COLORS['big']['R'])}}};")
     out.append(f"constexpr uint8_t kYellow[3] = {{{hexrgb(live.SM_YELLOW)}}}, kUp[3] = {{{hexrgb(live.SM_UP)}}};")
-    out.append(f"constexpr float kBlockOpacity = {live.BLOCK_OPACITY}f, kTintOpacity = {live.TINT_OPACITY}f, kFlashHz = {live.FLASH_HZ}f;")
+    out.append(f"constexpr float kBlockOpacity = {live.BLOCK_OPACITY}f, kFlashHz = {live.FLASH_HZ}f;")
     c = live.SM_CAR
     out.append("static const float kRpmPerKmh[7] = {" + ",".join(f"{v:.3f}f" for v in c["rpmPerKmh"]) + "};")
-    out.append(f"constexpr float kMinKmh = {c['minKmh']}f, kFadeMs = {c['fadeMs']}f, kGhost = {c['ghost']}f, kNextOp = {c['nextOp']}f, kClutchOp = {c['clutchOp']}f, kYellowAt = {c['yellowAt']}f, kRedAt = {c['redAt']}f;")
+    out.append(f"constexpr float kMinKmh = {c['minKmh']}f, kFadeMs = {c['fadeMs']}f, kGhost = {c['ghost']}f, kGhostLine = {c['ghostLine']}f, kNextOp = {c['nextOp']}f, kClutchOp = {c['clutchOp']}f, kYellowAt = {c['yellowAt']}f, kRedAt = {c['redAt']}f;")
     out.append(f"constexpr float kWarmRedline = {gen.FA24_REDLINE}f, kColdRedline = {gen.FA24_COLD_CAP}f, kWarmOilC = {gen.FA24_WARM_OIL_C}f;")
     out.append("}  // namespace tach_assets")
     text = re.sub(r"(?<![\w.])(\d+)f\b", r"\1.0f", "\n".join(out) + "\n")   # 5f is not a C++ literal

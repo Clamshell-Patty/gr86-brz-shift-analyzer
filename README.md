@@ -60,11 +60,11 @@ No OBD port and no OBD polling: the data comes from frames the car already sends
 | Folder | Contents |
 |---|---|
 | `firmware/gateway` | Receive-only gateway, v0.3.0. Listen-only CAN controller, no transmit queue. |
-| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.5.1: RS-style tach as the start page and a phone Tach tab, Alcy1 shift game on the LCD and the phone, Overview/Gear pages, phone dashboard with live readings, raw CAN frames and a HUD mirror button, USB replay with a playback slider. The gear stays blank in neutral and between gears, so nothing flashes during shifts. |
+| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.5.12: RS-style tach as the start page, a landscape phone cluster (Overview, Tach, Alcy1, Readings) with live push updates, a shift light bench test (brightness knob and APA102 LED demo), Alcy1 shift game on the LCD and the phone, Overview/Gear pages, phone dashboard with live readings, raw CAN frames and a HUD mirror button, USB replay with a playback slider. The gear stays blank in neutral and between gears, so nothing flashes during shifts. |
 | `firmware/waveshare_dashboard` | Waveshare AMOLED dashboard, v0.3.7: eight swipe pages, microSD recorder with board IMU. Ships silent: voice clips are not included. |
 | `simulator` | **LAB ONLY** LILYGO radio simulator, v0.3.2, for testing displays at a desk. Never connect it to a car. |
 | `tools` | Key generation, recording reader, USB replay panel with a seek slider and shift jumps, the [RS-style tach generator](tools/rs_gauge/), passive-CAN source check, and offline HTML tools: Clutch Club, the Alcy1 shift game and a CAN replay viewer. |
-| `docs` | [CAN signals](docs/can-signals.md), [hardware](docs/hardware.md), guides and analysis. |
+| `docs` | [CAN signals](docs/can-signals.md), [hardware](docs/hardware.md), guides (including the [shift light breadboard test](docs/guides/shift-light-breadboard.md)) and analysis. |
 
 ## Getting started
 

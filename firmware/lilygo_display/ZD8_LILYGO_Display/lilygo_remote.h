@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include "can_readings.h"
 #include "gen2_decoder.h"
 #include "raijin_model.h"
@@ -9,15 +10,27 @@
 namespace lilygo {
 enum class Page { Overview, Gear, Raijin, Tach };
 enum class Source { Gateway, Usb, Demo };
+enum class Leds { Off, Demo };
 struct Controls {
   Page page = Page::Tach;   // v0.5.0: the tach is the start page
   uint8_t brightness = 12;
+  bool knob = false;        // v0.5.4: the GPIO1 knob sets screen and LED brightness (off: the phone slider does)
+  Leds leds = Leds::Off;    // v0.5.4: shift light bench strip, off or looping demo
+};
+// v0.5.4 shift light bench readings, measured by the display loop.
+struct Shift {
+  int32_t mv = -1;          // smoothed knob voltage in mV, -1 before the first sample
+  float x = NAN;            // knob position 0..1 after calibration, NAN before the first sample
+  uint8_t lcd = 0;          // backlight step the knob would set
+  float led = 0.f;          // LED colour scale in use, 0..0.25
+  const char* step = "off"; // demo step on the LEDs
 };
 struct Status {
   Controls controls;
   Source source = Source::Gateway;
   raijin::View view;
   zd8::gen2::Reading fuelPercent;
+  Shift shift;
 };
 
 inline const char* sourceName(Source source) {
@@ -47,7 +60,7 @@ inline const char* linkName(raijin::Link link) {
   }
 }
 
-constexpr size_t kStateJsonSize = 384;
+constexpr size_t kStateJsonSize = 512;   // v0.5.4: knob and LED fields
 inline const char* integerOrNull(double value, char (&number)[16]) {
   if (!std::isfinite(value)) return "null";
   std::snprintf(number,sizeof(number),"%ld",std::lround(value));
@@ -65,18 +78,28 @@ inline void stateJson(const Status& state, char (&json)[kStateJsonSize]) {
     std::snprintf(fuelAge,sizeof(fuelAge),"%lu",static_cast<unsigned long>(state.fuelPercent.age_ms));
   }
   const char gear[]={'"',v.gear,'"',0};
+  const auto& k=state.shift;
+  char knobMv[16]="null", knobPct[16]="null", knobLcd[16]="null";
+  if (k.mv>=0) std::snprintf(knobMv,sizeof(knobMv),"%ld",static_cast<long>(k.mv));
+  if (std::isfinite(k.x)) {
+    std::snprintf(knobPct,sizeof(knobPct),"%ld",std::lround(k.x*100.f));
+    std::snprintf(knobLcd,sizeof(knobLcd),"%u",unsigned(k.lcd));
+  }
   const bool gearKnown=v.gear!='-' && !v.dim && v.link!=raijin::Link::Lost &&
       v.link!=raijin::Link::Wait && (v.can || v.gear=='R' || v.gear=='N' || std::isfinite(v.rpm));
   std::snprintf(json, sizeof(json),
       "{\"page\":\"%s\",\"brightness\":%u,\"source\":\"%s\",\"link\":\"%s\","
       "\"telemetry\":{\"rpm\":%s,\"speedKmh\":%s,\"gear\":%s,\"throttlePct\":%s,"
       "\"brakeKpa\":%s,\"clutch\":%s,\"oilC\":%s,\"coolantC\":%s,"
-      "\"fuelLitres\":%s,\"fuelAgeMs\":%s}}",
+      "\"fuelLitres\":%s,\"fuelAgeMs\":%s},"
+      "\"knob\":{\"on\":%s,\"mv\":%s,\"pct\":%s,\"lcd\":%s},\"leds\":{\"mode\":\"%s\",\"step\":\"%s\",\"scalePct\":%.1f}}",
       pageName(state.controls.page), unsigned(state.controls.brightness),
       sourceName(state.source), linkName(v.link), integerOrNull(v.rpm,rpm),
       integerOrNull(v.speed,speed), gearKnown?gear:"null", integerOrNull(v.pedal,pedal),
       integerOrNull(v.kpa,brake), v.clutch<0?"null":v.clutch?"true":"false",
-      integerOrNull(v.oil,oil),integerOrNull(v.cool,coolant),litres,fuelAge);
+      integerOrNull(v.oil,oil),integerOrNull(v.cool,coolant),litres,fuelAge,
+      state.controls.knob?"true":"false",knobMv,knobPct,knobLcd,
+      state.controls.leds==Leds::Demo?"demo":"off",state.shift.step,double(state.shift.led*100.f));
 }
 
 // Batch rows for Wi-Fi without allocating a whole JSON response on the ESP.
@@ -207,6 +230,12 @@ inline bool setControl(Controls& controls, const char* body) {
     if (*digits >= '0' && *digits <= '9') level = level * 10 + unsigned(*digits++ - '0');
     if (*digits || level > 16) return false;
     controls.brightness = uint8_t(level);
+    return true;
+  } else if (!std::strcmp(body, "knob=on") || !std::strcmp(body, "knob=off")) {
+    controls.knob = body[6] == 'n';
+    return true;
+  } else if (!std::strcmp(body, "leds=demo") || !std::strcmp(body, "leds=off")) {
+    controls.leds = body[5] == 'd' ? Leds::Demo : Leds::Off;
     return true;
   }
   return false;
