@@ -4,14 +4,14 @@ How to wire the first bench test of the APA102 shift light on a breadboard:
 10 LEDs, the LILYGO T-Display-S3 off the board on jumper wires, a SparkFun TXB0104
 level translator breakout and a 20 kΩ potentiometer module for brightness.
 
-![Breadboard wiring](../images/shift-light-breadboard.png)
+![Breadboard wiring](breadboard.png)
 
 Status: built and tested on a breadboard with the LILYGO display v0.5.12 (in this repository): the knob
 sets both the LCD and the LED brightness, and every step of the LED demo shows as described below. The
 wiring and drawing were also cross-checked by a second AI model from a different vendor. Not yet measured:
 current and 5 V drop at full white (the firmware caps the LEDs at 25 % for now).
 
-This is a bench version of the 40-LED shift light in [hardware](../hardware.md). Differences from the
+This is a bench version of the 40-LED shift light in [hardware](../../docs/hardware.md). Differences from the
 planned in-car circuit:
 
 | Planned circuit | Bench test |
@@ -53,7 +53,7 @@ planned in-car circuit:
 
 Checked against a real board, chip side up:
 
-![TXB0104 SparkFun breakout, chip side up](../images/txb0104-sparkfun-pinout.svg)
+![TXB0104 SparkFun breakout, chip side up](txb0104-sparkfun-pinout.svg)
 
 - 7 pins a side, rows 0.4 in apart. Header pins come out of the flat (label) side; the chip faces up.
 - Chip side up, OE jumper at the top, GND end at the bottom:

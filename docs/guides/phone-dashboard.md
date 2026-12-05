@@ -54,7 +54,7 @@ The older dashboard with tabs is still there:
   latest payload of each ID seen. Useful for exploring the bus yourself.
 - **Settings:** choose what the LCD shows (Tach, Overview, Gear or Alcy1) and set the backlight (16 steps).
   **Shift light bench test** shows the knob reading, lets the knob set the brightness (**Use knob**) and runs
-  the LED demo. See the [shift light breadboard test](shift-light-breadboard.md).
+  the LED demo. See the [shift light breadboard test](../../electronics/shift-light/README.md).
 
 ## Replay a recording over USB (no car needed)
 

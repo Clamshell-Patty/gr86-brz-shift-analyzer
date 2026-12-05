@@ -1,7 +1,7 @@
 #pragma once
 // APA102 shift light bench test, v0.5.4: brightness knob and LED demo patterns.
 // Pure code: the LILYGO sketch reads the ADC and writes the SPI bytes; everything here runs on a PC too.
-// Wiring: docs/guides/shift-light-breadboard.md.
+// Wiring: electronics/shift-light/README.md.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

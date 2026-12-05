@@ -1,4 +1,4 @@
-# RS-style tach
+# RS-style tach (v1.1)
 
 I missed my RS5, so I made an RS gauge. This folder draws a replica of the angled "厂"-shaped (boomerang)
 tachometer from scratch, as SVG, and turns it into everything the LILYGO needs: the phone page and the

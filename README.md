@@ -17,12 +17,21 @@ drivers.
 
 ![Phone dashboard in landscape](docs/images/phone-landscape.png)
 
-## New: an RS-style tach
+## New: RS gauge v1.1, more accurate
 
 I missed my RS5, so I made an RS gauge. The angled "厂" (boomerang) tachometer, redrawn from scratch,
-is now the LILYGO's start page and a **Tach** tab on the phone, with a Welcome animation at power-on and a
-Wake animation when car data starts. The red zone follows oil temperature: 4,000 rpm cold, 7,500 warm.
+is the LILYGO's start page and the **Tach** page of the phone cluster, with a Welcome animation at power-on
+and a Wake animation when car data starts. The red zone follows oil temperature: 4,000 rpm cold, 7,500 warm.
 Every file needed to rebuild it is in [tools/rs_gauge](tools/rs_gauge/).
+
+What v1.1 fixes, measured again against the reference photo:
+
+- **Rail width 14.0 instead of 14.9.** Measured column by column; the old value was a median over a rail
+  that sat slightly tilted in the photo, which smeared it wider. The outer edge stays where it was and the
+  rpm bar takes up the space.
+- **The white rpm bar covers the shift lights**, as on the original, instead of letting their colours tint it.
+- **A fainter shift ghost** with a thin white outline all round, instead of a half-white block.
+- The phone page no longer flashes the gauge at full size while it loads.
 
 ![RS-style tach at a 6,700 rpm redline with all five shift lights](docs/images/rs-gauge-6700.png)
 
@@ -41,6 +50,17 @@ On the LILYGO's own 320 x 170 screen:
 | Phone (Welcome, then live) | Welcome on the LCD | Wake on the LCD |
 |---|---|---|
 | ![Phone tach](docs/images/rs-gauge-phone.png) | ![Welcome](docs/images/rs-gauge-welcome.png) | ![Wake](docs/images/rs-gauge-wake.png) |
+
+## Also new: phone cluster and a shift light bench test
+
+- The phone opens straight into a landscape **cluster** (Overview, Tach, Alcy1, Readings): tap the left third
+  for the next page, the right third for the menu. Readings are pushed to the phone as they arrive, about
+  13 ms from the gateway to the phone page on the bench.
+- A **shift light** on the LILYGO: a 3.3 V to 5 V translator, APA102 LEDs and one knob that sets both the
+  LED and the LCD brightness. Built and tested on a breadboard with 10 LEDs:
+  [electronics/shift-light](electronics/shift-light/).
+
+![Shift light breadboard wiring](electronics/shift-light/breadboard.png)
 
 ## How it fits together
 
@@ -64,7 +84,8 @@ No OBD port and no OBD polling: the data comes from frames the car already sends
 | `firmware/waveshare_dashboard` | Waveshare AMOLED dashboard, v0.3.7: eight swipe pages, microSD recorder with board IMU. Ships silent: voice clips are not included. |
 | `simulator` | **LAB ONLY** LILYGO radio simulator, v0.3.2, for testing displays at a desk. Never connect it to a car. |
 | `tools` | Key generation, recording reader, USB replay panel with a seek slider and shift jumps, the [RS-style tach generator](tools/rs_gauge/), passive-CAN source check, and offline HTML tools: Clutch Club, the Alcy1 shift game and a CAN replay viewer. |
-| `docs` | [CAN signals](docs/can-signals.md), [hardware](docs/hardware.md), guides (including the [shift light breadboard test](docs/guides/shift-light-breadboard.md)) and analysis. |
+| `electronics` | Circuits you build yourself: the [shift light](electronics/shift-light/) with its breadboard drawing, translator pinout, parts and checks before power. |
+| `docs` | [CAN signals](docs/can-signals.md), [hardware](docs/hardware.md), guides and analysis. |
 
 ## Getting started
 

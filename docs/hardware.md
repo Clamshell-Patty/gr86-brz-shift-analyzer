@@ -27,11 +27,27 @@ The firmware also configures the ESP32 CAN controller as listen-only with no tra
 `tools/check_passive_can.py` checks the gateway source for any transmit call. Software is not a substitute
 for the R switch.
 
-## In development: shift light
+## Shift light
 
-A 10-LED version runs on a breadboard: see the [shift light breadboard test](guides/shift-light-breadboard.md)
-for its wiring, drawing and full parts list (SparkFun TXB0104 breakout, 20 kΩ pot module, resistors and
-capacitors). Parts selected for the 40-LED shift light driven by the LILYGO, not yet built:
+An APA102 LED shift light driven by the LILYGO, with one knob for the LED and LCD brightness. The circuit,
+wiring drawing and test steps are in [electronics/shift-light](../electronics/shift-light/).
+
+### Bench test (built, 10 LEDs on a breadboard)
+
+| Part | Product or value |
+|---|---|
+| Display and controller | **LILYGO T-Display-S3** (the same board as the phone dashboard), on its own USB-C |
+| Level translator | **SparkFun Voltage-Level Translator Breakout - TXB0104** (3.3 V to 5 V, 7 pins a side, rows 0.4 in apart) |
+| Brightness knob | 20 kΩ potentiometer module with GND, VCC and OUT pins |
+| LEDs | **TOPXCDZ APA102 addressable LED strip**, 5 V, 144 LEDs/m, cut to 10 LEDs |
+| LED power lead | **Maixbomr USB-C male to 2-pin bare wire cable**, 20 AWG, 5 V / 5 A |
+| LED power | **UGREEN CD293 car charger**, dedicated USB-C2 port (5 V / 3 A) |
+| Resistors | 2 × 68 Ω (75 Ω also works) in the data and clock lines, 1 × 1 kΩ for the knob filter |
+| Capacitors | 3 × 100 nF ceramic (marked 104), 1 × 100 µF electrolytic, 25 V or higher |
+| Fuse | 3 A in an inline holder on the LED (+) lead |
+| Other | Full-size breadboard, jumper wires, a multimeter |
+
+### In-car version (planned, 40 LEDs, not built)
 
 | Part | Product |
 |---|---|
@@ -40,7 +56,7 @@ capacitors). Parts selected for the 40-LED shift light driven by the LILYGO, not
 | LED power | **UGREEN CD293 car charger**; its dedicated USB-C2 port is rated 5 V / 3 A |
 | Display power | The car's factory USB port powers the LILYGO separately |
 
-Full-white current, voltage drop and brightness still need bench measurement before use in the car.
+Full-white current, voltage drop and brightness still need measuring before use in the car.
 
 ## Lab only
 

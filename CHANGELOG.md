@@ -1,8 +1,15 @@
 # Changelog
 
-## Unreleased
+What changed in each update, newest first. The firmware versions are in each sketch's first line.
 
-### LILYGO v0.5.12 and a shift light bench test
+## 2026-12-05: RS gauge v1.1 screenshots, electronics folder
+
+- README and gauge screenshots show RS gauge v1.1 (the LCD frames come from the firmware's own drawing code).
+- New `electronics` folder for circuits you build yourself. The shift light wiring guide, its breadboard drawing,
+  the translator pinout and the drawing script moved there from `docs/guides`, `docs/images` and `tools`.
+- Hardware list: the shift light bench parts with exact models, next to the planned in-car parts.
+
+## 2026-12-04: LILYGO v0.5.12, RS gauge v1.1 and a shift light bench test
 
 - LILYGO display v0.5.12: the phone opens straight into a landscape **cluster** at http://192.168.4.1
   (tap the left third for the next page: Overview, Tach, Alcy1, Readings; the right third for the menu with
@@ -13,11 +20,11 @@
 - RS-style tach: thinner rail (14.0), the white rpm bar covers the shift lights, a fainter shift ghost with a
   thin outline, and the phone page no longer flashes the full-size gauge while it loads.
 - Shift light bench test: a brightness knob on GPIO1 that sets both the LCD and the LED brightness, and a
-  looping 10-LED APA102 demo, both in phone Settings. [Wiring guide](docs/guides/shift-light-breadboard.md)
+  looping 10-LED APA102 demo, both in phone Settings. [Wiring guide](electronics/shift-light/)
   with a breadboard drawing, parts and step-by-step checks.
 - `tools/phone-cluster.html`: the source of the phone cluster page.
 
-### RS-style tach (I missed my RS5, so I made an RS gauge)
+## 2026-12-02: RS-style tach (I missed my RS5, so I made an RS gauge)
 
 - LILYGO display v0.5.1: the RS-style "厂" tach as the LCD start page and as a phone **Tach** tab
   (`/tach`), with Welcome (power-on) and Wake (car data starts) animations. Red zone at 4,000 rpm with
@@ -26,9 +33,7 @@
 - `tools/rs_gauge`: the generator for the gauge SVG, the phone page and the LCD masks, plus a demo page.
 - USB replay panel: playback slider with gear-change marks, -10 s / +10 s and previous/next shift.
 
-### First public collection
-
-First public collection:
+## 2026-12-01: First public collection
 
 - Vehicle gateway v0.3.0: receive-only, encrypted ESP-NOW broadcast.
 - LILYGO display v0.4.9: Alcy1 shift game on the LCD and as a phone tab, Overview and Gear pages, phone

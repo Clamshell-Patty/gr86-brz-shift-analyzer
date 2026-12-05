@@ -1,6 +1,6 @@
 # Breadboard wiring diagram: 10-LED APA102 shift light bench test (SparkFun TXB0104 breakout + 20k pot module).
 # Writes bb.svg and bb.html in the current folder; render bb.html to PNG (Edge headless, 1540x1180).
-# Output: docs/images/shift-light-breadboard.png. Source of truth for the wiring is docs/guides/shift-light-breadboard.md.
+# Output: electronics/shift-light/breadboard.png. Source of truth for the wiring is electronics/shift-light/README.md.
 P, X0, NC, DY = 24, 330, 30, 120
 def cx(c): return X0 + (c - 1) * P
 RY = {k: v + DY for k, v in {'t+': 150, 't-': 174, 'a': 218, 'b': 242, 'c': 266, 'd': 290, 'e': 314,
