@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alcy2 anime gauge preview (LILYGO 320 x 170)</title>
+<style>
+  :root { --bg:#08080a; --card:#121116; --line:#2e2b35; --text:#ffffff; --dim:#8d86a0; --soft:#cdc6d6; --accent:#ffc81e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 Barlow, "Barlow Semi Condensed", system-ui, "Segoe UI", sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:28px 0 8px; }
+  p.sub { margin:0 0 16px; color:var(--dim); }
+  .bezel { background:#000; border-radius:14px; padding:14px; box-shadow:0 0 0 2px #2a2a2a, 0 10px 30px #0008; }
+  .bezel svg { display:block; width:100%; height:auto; image-rendering:pixelated; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; align-items:center; }
+  button { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 11px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); color:#111; border-color:var(--accent); font-weight:700; }
+  .status { margin-top:10px; padding:8px 12px; background:var(--card); border:1px solid var(--line); border-radius:8px; color:var(--dim); font-size:13px; }
+  .status b { color:var(--text); }
+  .real { display:flex; gap:24px; align-items:center; flex-wrap:wrap; }
+  .real .lcd { width:42.6mm; background:#000; padding:1.2mm; border-radius:2mm; }
+  .real .lcd svg { display:block; width:100%; height:auto; }
+  .sheet { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px; }
+  .pair { display:flex; gap:6px; }
+  .pair img { width:50%; height:auto; image-rendering:pixelated; border-radius:4px; display:block; background:#08080a; }
+  .pair img.solo { width:100%; max-width:152px; margin:0 auto; }
+  .sheet figure { margin:0; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px; }
+  .sheet figcaption { font-size:12px; color:var(--dim); margin-top:6px; }
+  .sheet figcaption b { color:var(--text); display:block; font-size:13px; }
+  ul.notes { color:var(--dim); padding-left:18px; }
+  ul.notes b { color:var(--text); }
+  .gbox { display:flex; flex-wrap:wrap; gap:12px; margin-top:12px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  #gpad { width:128px; height:128px; border-radius:8px; background:#08080a; border:1px solid var(--line); cursor:crosshair; touch-action:none; flex-shrink:0; }
+  .gbtns { display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Alcy2 anime gauge (v0.5.22)</h1>
+  <p class="sub">LILYGO T-Display-S3 screen at its native 320 x 170 pixels (Ribbon edition, matching anime_page.h). Wide 152 x 170 character sprites sit behind the RPM lane, big gear, and tiles with no divider. Includes procedural sprite animations and the Paper Mario horizontal spin reserved for heel-and-toe.</p>
+
+  <div class="bezel"><svg id="lcd" viewBox="0 0 320 170" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <div class="status" id="status"></div>
+
+  <div class="row">
+    <button id="play" class="on">Demo drive: playing</button>
+    <span style="color:var(--dim);margin-left:10px">Art:</span>
+    <button data-art="gemini" class="on">Gemini</button>
+    <button data-art="gpt">ChatGPT</button>
+    <button data-art="placeholder">Placeholder</button>
+    <span style="color:var(--dim);margin-left:10px">Sprites:</span>
+    <button data-col="lcd" class="on">LCD 152px (256c)</button>
+    <button data-col="full">Full</button>
+    <button data-col="16">16 (4-bit)</button>
+  </div>
+  <div class="row">
+    <span style="color:var(--dim)">Fire:</span>
+    <button data-ev="up:PERFECT">Upshift PERFECT</button>
+    <button data-ev="up:GREAT">Upshift GREAT</button>
+    <button data-ev="up:GOOD">Upshift GOOD</button>
+    <button data-ev="up:MISS">Upshift MISS</button>
+    <button data-ev="down:PERFECT">Rev-match PERFECT</button>
+    <button data-ev="down:MISS">Missed blip (MISS)</button>
+    <button data-ev="heeltoe">Heel-and-toe</button>
+    <button data-ev="rpm:5400">5000+ Worried</button>
+    <button data-ev="rpm:6400">6000+ Overload</button>
+    <button data-ev="rpm:7200">7000+ Excited</button>
+    <button data-ev="cold">Cold oil</button>
+    <button data-ev="welcome">Welcome</button>
+    <button data-ev="link">Link lost</button>
+    <button data-ev="fuel">Low fuel</button>
+  </div>
+  <div class="row">
+    <span style="color:var(--dim)">Anim:</span>
+    <button id="animToggle" class="on">Animations: on</button>
+    <button id="blinkToggle" class="on">Blink: on</button>
+    <button id="blinkNow">Blink now</button>
+    <button id="fpsToggle">Rate: 60 fps</button>
+    <button data-anim="paperSpin">Paper Mario (heel-toe)</button>
+    <button data-anim="shake">Bad-shift shake</button>
+    <button data-anim="spin360">360° spin</button>
+    <button data-anim="hop">Victory hop</button>
+    <button data-anim="pop">Zoom pop</button>
+    <button data-anim="tilt">Tilt</button>
+  </div>
+  <div class="gbox">
+    <canvas id="gpad" width="128" height="128" title="Drag to simulate 2-axis G-force"></canvas>
+    <div class="gbtns">
+      <span style="color:var(--dim)">G-meter (0x13B):</span>
+      <button id="gToggle" class="on">G-force: on</button>
+      <button id="gHold">Hold G: off</button>
+      <button data-g="accel">Launch (+0.6g)</button>
+      <button data-g="brake">Hard brake (-0.9g)</button>
+      <button data-g="left">Left turn (0.5g)</button>
+      <button data-g="right">Hard right (0.8g)</button>
+      <button data-g="scurve">S-curve (L→R)</button>
+      <button data-g="zero">Reset G</button>
+    </div>
+  </div>
+
+  <h2>Real size (about 1.9 inch; browser millimetres are approximate)</h2>
+  <div class="real"><div class="lcd"><svg id="lcdSmall" viewBox="0 0 320 170" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <span style="color:var(--dim)">At arm's length the face, big gear, RPM lane, and grade badge read at a glance; her line is for when parked or a quick look.</span></div>
+
+  <h2>Expression sheet: all 15 Alcy2 poses</h2>
+  <div class="sheet" id="sheet"></div>
+
+  <h2>Notes</h2>
+  <ul class="notes">
+    <li><b>Gauge layout</b>: unified #08080a background with no divider; 152 px wide sprite so her hair carries on behind the Alcy1-style RPM lane (0–8000 rpm, hatched past 4000 cold / 7500 warm, rev-match marks), condensed big gear, RPM / KM/H / FUEL L, plain C/B/T lines, and OIL / WAT / AIR tiles.</li>
+    <li><b>Warm-oil RPM poses</b>: worried from 5000 rpm, overload (hands on cheeks) from 6000, excited with "SHIFT!!" and "!" from 7000. Cold oil (&lt;80 °C) pouts above 4000 rpm.</li>
+    <li><b>Procedural animations</b>: idle breathing, high-RPM buzz (5000+ rpm), victory hop on PERFECT/GREAT, tilt on GOOD, zoom pop on 7000+ SHIFT!!, damped shake on MISS, and the <b>Paper Mario horizontal spin</b> reserved for heel-and-toe downshifts. Toggleable to 20 fps to preview the LILYGO LCD cadence.</li>
+    <li><b>CAN G-meter physics (0x13B)</b>: 2nd-order spring-damper physics zooms her closer on acceleration, shrinks her away under braking, and sways her around a low pivot when cornering. Above <b>0.4 g</b> she switches poses (excited on hard launch, ouch on hard braking, worried on moderate cornering, overload on hard cornering &ge; 0.65 g).</li>
+  </ul>
+</main>
+
+<script>
+// ---------- Ribbon edition palette (anime_page.h) ----------
+const P = {
+  bg: '#08080a', panel: '#121116', divider: '#2e2b35',
+  ink: '#ffffff', soft: '#cdc6d6', label: '#8d86a0',
+  accent: '#ffc81e', good: '#3ddc84', cold: '#2f7bf5',
+  hot: '#e5323f', amber: '#f5b82e', line: '#2b2530',
+  hatch: '#5a1a22', sweat: '#a9ddff', sweatLine: '#1f5f9a',
+  anger: '#ff2e4a', zzz: '#b9c4ff', gloom: '#2b3a8a', black: '#111111',
+};
+const C = { hair:'#3d2f66', hairHi:'#6a58a8', tip:'#ffc81e', skin:'#ffe6d8', skinSh:'#f0c0ab', iris1:'#ffc93c', iris2:'#c46a00',
+  line:'#2a1d3a', jacket:'#f2f3f8', jacketSh:'#c4c8d8', shirt:'#1d2233', blush:'#ff8fa3' };
+const RANK_COL = { PERFECT: P.accent, GREAT: P.good, GOOD: P.soft, MISS: P.hot, 'HEEL-TOE': P.accent };
+const FONT = "Barlow, 'Barlow Semi Condensed', 'Arial Narrow', Arial, sans-serif";
+
+// ---------- 15 moods ----------
+const MOODS = {
+  normal:   { eyes:'open', lid:.15, brow:'neutral', mouth:'smile', fx:[], when:'Cruising, nothing to say' },
+  happy:    { eyes:'happy', brow:'up', mouth:'open', fx:['blush'], when:'GREAT shift' },
+  cheer:    { eyes:'happy', brow:'up', mouth:'big', fx:['blush','sparkle','fist'], when:'PERFECT shift or heel-toe' },
+  okay:     { eyes:'open', lid:.4, brow:'neutral', mouth:'flat', fx:['sweat'], when:'GOOD shift' },
+  ouch:     { eyes:'squeeze', brow:'worried', mouth:'wavy', fx:['gloom','tears'], when:'MISS shift / missed blip' },
+  focus:    { eyes:'open', lid:.42, brow:'angry', mouth:'flat', fx:[], when:'Focus pose (expression sheet)' },
+  shift:    { eyes:'shock', lid:0, brow:'up', mouth:'o', fx:['bang'], when:'Shift pose (expression sheet)' },
+  worried:  { eyes:'open', lid:.08, brow:'worried', mouth:'wavy', fx:['sweat'], when:'5000+ rpm (warm), downshift clutch-in, or low fuel' },
+  pout:     { eyes:'open', lid:.35, brow:'angry', mouth:'pout', fx:['anger','blush'], when:'High revs (>4000) with cold oil (<80 °C)' },
+  cold:     { eyes:'open', lid:.1, brow:'worried', mouth:'smile', fx:['hands','blush'], when:'Oil below 80 °C' },
+  lost:     { eyes:'open', lid:.05, brow:'worried', mouth:'o', fx:['sweat','question'], when:'Gateway link lost' },
+  sleepy:   { eyes:'closed', brow:'neutral', mouth:'cat', fx:['zzz'], when:'Parked at idle (>8 s) or link Wait' },
+  welcome:  { eyes:'happy', brow:'up', mouth:'open', fx:['blush','sparkle'], when:'Car online (Welcome, 3 s)' },
+  excited:  { eyes:'shock', lid:0, brow:'up', mouth:'big', fx:['bang','blush'], when:'7000+ rpm (warm oil): "SHIFT!!"' },
+  overload: { eyes:'open', lid:.15, brow:'worried', mouth:'o', fx:['hands','sweat'], when:'6000+ rpm (warm oil)' },
+};
+
+// ---------- placeholder girl (124 x 170) ----------
+function eye(x, y, side, m, blink) {
+  const stroke = `stroke="${C.line}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+  if (m.eyes === 'happy') return `<path d="M${x-7} ${y+2} Q${x} ${y-7} ${x+7} ${y+2}" ${stroke} stroke-width="2.4"/>`;
+  if (m.eyes === 'closed' || blink) return `<path d="M${x-7} ${y+1} Q${x} ${y+5} ${x+7} ${y+1}" ${stroke} stroke-width="2.2"/>`;
+  if (m.eyes === 'squeeze') {
+    const d = side < 0 ? `M${x-6} ${y-5} L${x+5} ${y} L${x-6} ${y+5}` : `M${x+6} ${y-5} L${x-5} ${y} L${x+6} ${y+5}`;
+    return `<path d="${d}" ${stroke} stroke-width="2.4"/>`;
+  }
+  const sc = m.eyes === 'shock' ? .55 : 1, lid = m.lid || 0, lidY = y - 8.5 + lid * 15;
+  let s = `<ellipse cx="${x}" cy="${y}" rx="7" ry="8.5" fill="#fff"/>`;
+  s += `<ellipse cx="${x}" cy="${y+1}" rx="${5.6*sc}" ry="${7.3*sc}" fill="url(#iris)"/>`;
+  s += `<ellipse cx="${x}" cy="${y+1.5}" rx="${2.4*sc}" ry="${3.8*sc}" fill="${C.line}"/>`;
+  s += `<circle cx="${x+1.8*sc+.3}" cy="${y-2.5*sc}" r="${1.9*sc+.2}" fill="#fff"/><circle cx="${x-1.6}" cy="${y+4*sc}" r=".9" fill="#fff" opacity=".8"/>`;
+  s += `<rect x="${x-10}" y="${y-22}" width="20" height="${lidY-(y-22)}" fill="${C.skin}"/>`;
+  const oy = side < 0 ? [2, 0] : [0, 2];
+  s += `<path d="M${x-8} ${lidY+oy[0]} Q${x} ${lidY-3} ${x+8} ${lidY+oy[1]}" ${stroke} stroke-width="2.5"/>`;
+  s += side < 0 ? `<path d="M${x-8} ${lidY+2} l-2.5 -2" ${stroke} stroke-width="1.6"/>` : `<path d="M${x+8} ${lidY+2} l2.5 -2" ${stroke} stroke-width="1.6"/>`;
+  s += `<path d="M${x-4.5} ${y+8.6} Q${x} ${y+9.6} ${x+4.5} ${y+8.6}" ${stroke} stroke-width=".8" opacity=".55"/>`;
+  return s;
+}
+function brows(m) {
+  const b = { neutral:[[40,57],[54,56],[70,56],[84,57]], up:[[40,53],[54,52],[70,52],[84,53]],
+    worried:[[40,58],[54,52],[70,52],[84,58]], angry:[[40,53],[54,58],[70,58],[84,53]] }[m.brow];
+  return `<g stroke="${C.line}" stroke-width="2" stroke-linecap="round" opacity=".9">
+    <path d="M${b[0][0]} ${b[0][1]} Q47 ${Math.min(b[0][1],b[1][1])-1.5} ${b[1][0]} ${b[1][1]}" fill="none"/>
+    <path d="M${b[2][0]} ${b[2][1]} Q77 ${Math.min(b[2][1],b[3][1])-1.5} ${b[3][0]} ${b[3][1]}" fill="none"/></g>`;
+}
+function mouth(type) {
+  const st = `stroke="${C.line}" stroke-width="1.5" fill="none" stroke-linecap="round"`;
+  switch (type) {
+    case 'smile': return `<path d="M57 89 Q62 93 67 89" ${st}/>`;
+    case 'open':  return `<path d="M56 88 Q62 98 68 88 Z" fill="#a8323e" stroke="${C.line}" stroke-width="1"/><path d="M58.5 93 Q62 96.5 65.5 93 Q62 91.5 58.5 93Z" fill="#ff8f9c"/>`;
+    case 'big':   return `<path d="M54 86 Q62 103 70 86 Z" fill="#a8323e" stroke="${C.line}" stroke-width="1"/><path d="M57 94 Q62 100 67 94 Q62 91.5 57 94Z" fill="#ff8f9c"/>`;
+    case 'o':     return `<ellipse cx="62" cy="91" rx="2.6" ry="3.6" fill="#a8323e" stroke="${C.line}" stroke-width="1"/>`;
+    case 'wavy':  return `<path d="M55 91 q2 -2.5 4 0 t4 0 t4 0 t3 0" ${st}/>`;
+    case 'flat':  return `<path d="M58 91 L66 91" ${st}/>`;
+    case 'cat':   return `<path d="M56 89 q3 3.5 6 0 q3 3.5 6 0" ${st}/>`;
+    case 'pout':  return `<path d="M58 92.5 Q62 88.5 66 92.5" ${st}/>`;
+  }
+  return '';
+}
+function girl(m, nowT, blink) {
+  const bob = Math.sin(nowT * 1.6) * .7, sway = Math.sin(nowT * 1.1) * 1.2;
+  let s = `<g transform="translate(0 ${bob})">`;
+  s += `<path d="M24 52 C14 90 ${12+sway} 130 ${6+sway} 172 L${118+sway} 172 C${112+sway} 130 110 90 100 52 Z" fill="${C.hair}"/>`;
+  s += `<path d="M${7+sway} 172 C${11+sway} 152 ${13+sway} 140 ${15+sway} 128 L${22+sway} 172Z M${117+sway} 172 C${113+sway} 152 ${111+sway} 140 ${109+sway} 128 L${102+sway} 172Z" fill="${C.tip}" opacity=".9"/>`;
+  s += `<path d="M2 172 C4 140 22 124 44 120 L80 120 C102 124 120 140 122 172 Z" fill="${C.jacket}"/>`;
+  s += `<path d="M48 120 L62 146 L76 120 Z" fill="${C.shirt}"/>`;
+  s += `<path d="M44 120 L62 151 L55 122Z M80 120 L62 151 L69 122Z" fill="${C.jacketSh}"/>`;
+  s += `<path d="M12 152 L40 128 L45 134 L18 160Z" fill="${C.tip}"/>`;
+  s += `<path d="M93 138 l-5 9 h4 l-3 8 l8 -11 h-4 l3 -6z" fill="${C.tip}" stroke="${C.line}" stroke-width=".5"/>`;
+  s += `<path d="M53 92 L53 118 Q62 124 71 118 L71 92Z" fill="${C.skin}"/><path d="M53 100 Q62 110 71 100 L71 94 L53 94Z" fill="${C.skinSh}"/>`;
+  s += `<path d="M24 62 C20 22 44 12 62 12 C80 12 104 22 100 62 Z" fill="${C.hair}"/>`;
+  s += `<path d="M30 52 C30 78 44 96 62 104 C80 96 94 78 94 52 C94 34 80 26 62 26 C44 26 30 34 30 52Z" fill="${C.skin}"/>`;
+  s += eye(47, 70, -1, m, blink) + eye(77, 70, 1, m, blink);
+  s += `<path d="M61 81 l1 2" stroke="${C.skinSh}" stroke-width="1.2" stroke-linecap="round"/>`;
+  s += mouth(m.mouth);
+  s += `<path d="M26 60 C24 34 38 16 62 15 C86 16 100 34 98 60 L92 46 L88 58 L80 40 L72 56 L66 38 L58 55 L52 40 L44 57 L38 44 L32 60 Z" fill="${C.hair}"/>`;
+  s += `<path d="M36 34 Q48 22 62 21" stroke="${C.hairHi}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
+  s += `<path d="M28 44 C22 70 24 100 30 124 C34 104 36 80 36 56Z M96 44 C102 70 100 100 94 124 C90 104 88 80 88 56Z" fill="${C.hair}"/>`;
+  s += `<path d="M30 116 L30 124 L34 112Z M94 116 L94 124 L90 112Z" fill="${C.tip}"/>`;
+  s += `<path d="M61 14 C56 2 66 -2 75 3 C66 3 63 7 65 14Z" fill="${C.hair}"/>`;
+  s += `<path d="M90 28 l-6 9 h5 l-4 9 l10 -12 h-5 l4 -6z" fill="${C.tip}" stroke="${C.line}" stroke-width=".7"/>`;
+  s += brows(m);
+  if (m.fx.includes('blush')) s += `<g fill="${C.blush}" opacity=".55"><ellipse cx="40" cy="80" rx="5.5" ry="2.6"/><ellipse cx="84" cy="80" rx="5.5" ry="2.6"/></g>`;
+  if (m.fx.includes('hands')) s += `<g fill="${C.skin}" stroke="${C.line}" stroke-width="1"><rect x="44" y="100" width="13" height="16" rx="5"/><rect x="67" y="100" width="13" height="16" rx="5"/></g>`;
+  if (m.fx.includes('fist')) s += `<rect x="96" y="112" width="18" height="18" rx="6" fill="${C.skin}" stroke="${C.line}" stroke-width="1.1"/>`;
+  s += `</g>`;
+  return s;
+}
+
+// ---------- firmware FX overlays (anime_page.h) ----------
+function drop(x, y, k) {
+  const d = (a, b) => `${(x + a * k).toFixed(1)} ${(y + b * k).toFixed(1)}`;
+  return `<path d="M${d(0, 0)} C${d(-2, 7)} ${d(-9, 13)} ${d(-9, 19)} A${9 * k} ${9 * k} 0 0 0 ${d(9, 19)} C${d(9, 13)} ${d(2, 7)} ${d(0, 0)}Z" fill="${P.sweat}" stroke="${P.sweatLine}" stroke-width="${(1.6 * k).toFixed(1)}"/>`
+    + `<path d="M${d(-5, 17)} Q${d(-5, 22)} ${d(-1, 24)}" stroke="#fff" stroke-width="${(2 * k).toFixed(1)}" fill="none" stroke-linecap="round"/>`;
+}
+function vein(cx, cy, r) {
+  const arc = (ang) => {
+    const c = Math.cos(ang), sn = Math.sin(ang);
+    const Q = (u, v) => `${(cx + u * c - v * sn).toFixed(1)} ${(cy + u * sn + v * c).toFixed(1)}`;
+    return `M${Q(1.15 * r, -.55 * r)} Q${Q(.05 * r, 0)} ${Q(1.15 * r, .55 * r)}`;
+  };
+  const d = [0, 1, 2, 3].map(i => arc(i * Math.PI / 2)).join(' ');
+  return `<path d="${d}" stroke="#fff" stroke-width="7.5" fill="none" stroke-linecap="round"/><path d="${d}" stroke="${P.anger}" stroke-width="4.2" fill="none" stroke-linecap="round"/>`;
+}
+function fxLayer(moodName, nowT, why = '') {
+  let s = '';
+  const has = (...names) => names.includes(moodName);
+  if (has('okay', 'worried', 'lost')) {
+    const dy = (nowT * 8) % 8;
+    s += drop(15, 12 + dy, 1.15) + drop(27, 50 + dy * .6, .6);
+  }
+  if (has('lost')) s += `<text x="114" y="72" font-family="${FONT}" font-weight="900" font-size="44" fill="${P.sweat}" stroke="${P.line}" stroke-width="4" paint-order="stroke" text-anchor="middle">?</text>`;
+  if (moodName === 'shift' || (moodName === 'excited' && why === '7000+ rpm (warm)')) s += `<text x="14" y="46" font-family="${FONT}" font-weight="900" font-size="50" fill="${P.accent}" stroke="${P.line}" stroke-width="4" paint-order="stroke" text-anchor="middle">!</text>`;
+  if (has('pout')) { const r = 15 * (1 + .08 * Math.sin(nowT * 10)); s += vein(19, 26, r); }
+  if (has('cheer', 'welcome')) {
+    const sp = (x, y, r) => `<path d="M${x} ${y-r} Q${x} ${y} ${x+r} ${y} Q${x} ${y} ${x} ${y+r} Q${x} ${y} ${x-r} ${y} Q${x} ${y} ${x} ${y-r}Z" fill="${P.accent}"/>`;
+    const k = 1 + .25 * Math.sin(nowT * 8);
+    s += sp(14, 22, 12 * k) + sp(110, 16, 10 / k) + sp(114, 64, 8 * k) + sp(9, 86, 7 / k);
+  }
+  if (has('sleepy')) {
+    const o = Math.floor((nowT * 4) % 8);
+    s += `<text x="6" y="${46-o}" font-family="${FONT}" font-weight="800" font-size="16" fill="${P.zzz}">z</text>`
+      + `<text x="16" y="${30-o}" font-family="${FONT}" font-weight="800" font-size="24" fill="${P.zzz}">Z</text>`;
+  }
+  return s;
+}
+
+// ---------- text & gauge helpers (anime_page.h) ----------
+function txt(x, y, size, str, fill, anchor = 'start', weight = 800, condense = false) {
+  const tf = condense ? ` transform="translate(${x} ${y}) scale(0.88 1) translate(${-x} ${-y})"` : '';
+  return `<text x="${x}" y="${y}" font-family="${FONT}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}"${tf}>${str}</text>`;
+}
+function wrap(text, maxChars) {
+  const lines = []; let line = '';
+  for (const w of text.split(' ')) {
+    if (line && (line + ' ' + w).length > maxChars) { lines.push(line); line = w; }
+    else line = line ? line + ' ' + w : w;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+const RATIOS = [0, 3.626, 2.189, 1.541, 1.213, 1.0, 0.767];
+const TIRE_CIRC = Math.PI * (18 * 0.0254 + 2 * 0.215 * 0.40);
+const targetRpm = (speed, g) => (g >= 1 && g <= 6 && speed >= 0) ? (speed / 3.6) * 60 / TIRE_CIRC * 4.1 * RATIOS[g] : NaN;
+const speedFor = (rpm, g) => (g >= 1 && g <= 6) ? rpm / targetRpm(1, g) : 0;
+const oilCold = oil => !Number.isFinite(oil) || oil < 80.0;
+const limitOf = oil => oilCold(oil) ? 4000.0 : 7500.0;
+
+function drawGauge(S, svgId) {
+  const live = S.link;
+  const lim = limitOf(S.oil);
+  const L0 = 104, L1 = 316, y0 = 10, y1 = 28;
+  const lx = r => L0 + Math.max(0, Math.min(8000, r)) / 8000 * (L1 - L0);
+  const xr = live ? lx(S.rpm) : L0;
+  const xLim = lx(lim);
+  let s = '';
+
+  // RPM lane: 8 segments with 1 px cuts, hatched past limit, smooth fill
+  const segId = `lane-${svgId}`;
+  const gradId = `fill-${svgId}`;
+  let segs = '';
+  for (let k = 0; k < 8; k++) {
+    const sx = lx(k * 1000) + (k ? 1 : 0);
+    const sw = lx((k + 1) * 1000) - lx(k * 1000) - (k ? 1 : 0);
+    segs += `<rect x="${sx.toFixed(1)}" y="${y0}" width="${sw.toFixed(1)}" height="${y1 - y0}"/>`;
+  }
+  s += `<defs><clipPath id="${segId}">${segs}</clipPath>`
+    + `<linearGradient id="${gradId}" x1="${L0}" x2="${Math.max(L0 + 1, xr).toFixed(1)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${P.divider}"/><stop offset="1" stop-color="${P.soft}"/></linearGradient></defs>`;
+  s += `<g clip-path="url(#${segId})"><rect x="${L0}" y="${y0}" width="${L1 - L0}" height="${y1 - y0}" fill="${P.panel}"/>`;
+  if (live) s += `<rect x="${xLim.toFixed(1)}" y="${y0}" width="${(L1 - xLim).toFixed(1)}" height="${y1 - y0}" fill="url(#hatch)"/>`;
+  if (live && xr > L0) s += `<rect x="${L0}" y="${y0 + 6}" width="${(xr - L0).toFixed(1)}" height="${y1 - y0 - 6}" fill="url(#${gradId})"/>`;
+  s += `</g>`;
+  for (let k = 1; k <= 7; k++) s += txt(Math.round(lx(k * 1000)) + 2, y0 + 7, 8, k, P.label, 'start', 700);
+
+  if (live && S.gear >= 1 && S.gear <= 6 && S.speed >= 5.0) {
+    const xc = lx(targetRpm(S.speed, S.gear));
+    s += `<rect x="${Math.round(xc)}" y="${y0}" width="1" height="${y1 - y0}" fill="${P.ink}" opacity="0.7"/>`;
+    for (const [g, down] of [[S.gear - 1, true], [S.gear + 1, false]]) {
+      if (g < 1 || g > 6) continue;
+      const r = targetRpm(S.speed, g);
+      if (!(r >= 600 && r <= 8000)) continue;
+      const col = r > lim ? P.hot : (down ? P.accent : P.soft);
+      const x = lx(r);
+      s += `<rect x="${Math.round(x) - 2}" y="${y0 + 1}" width="5" height="${y1 - y0 - 2}" fill="${col}"/>`;
+      const tri = down ? `${x - 4},1 ${x + 4},1 ${x},9` : `${x - 4},9 ${x + 4},9 ${x},1`;
+      s += `<polygon points="${tri}" fill="${col}"/>`;
+      s += txt(Math.round(x) + 6, 9, 10, g, col, 'start', 800);
+    }
+  }
+  if (live) {
+    s += `<rect x="${Math.round(xr) - 3}" y="${y0 - 2}" width="7" height="${y1 - y0 + 4}" fill="${P.ink}" opacity="0.25"/>`;
+    s += `<rect x="${Math.round(xr) - 1}" y="${y0 - 3}" width="3" height="${y1 - y0 + 6}" fill="${S.rpm >= lim ? P.hot : P.ink}"/>`;
+  }
+
+  // Clutch, brake, throttle: plain 3 px coloured lines at x = 305, 310, 315
+  [[S.clu, P.accent], [S.brk, P.hot], [S.thr, P.good]].forEach(([f, col], i) => {
+    const x = 305 + i * 5, top = 34, bot = 126, h = bot - top;
+    s += `<rect x="${x}" y="${top}" width="3" height="${h}" fill="${P.panel}"/>`;
+    if (live && f > 0.01) {
+      const fh = Math.round(Math.min(1, f) * h);
+      s += `<rect x="${x}" y="${bot - fh}" width="3" height="${fh}" fill="${col}"/>`;
+    }
+  });
+
+  // Big gear (blank in neutral, '-' when offline, dim while clutch holds it)
+  const gChar = !live ? '-' : (S.gear === 0 ? ' ' : String(S.gear));
+  if (gChar !== ' ') {
+    let gc = P.ink;
+    if (!live || S.clutch) gc = P.label;
+    else if (gChar === 'R') gc = P.sweat;
+    else if (S.rpm >= lim) gc = P.hot;
+    else if (S.rpm >= lim - 1100) gc = P.amber;
+    s += txt(178, 126, 132, gChar, gc, 'middle', 800, true);
+  }
+
+  // Right column: RPM big on top, KM/H and FUEL L side by side under it
+  s += txt(300, 44, 10, 'RPM', P.label, 'end', 700);
+  s += txt(300, 76, 38, live ? Math.round(S.rpm / 10) * 10 : '--', !live ? P.label : (S.rpm >= lim ? P.hot : P.ink), 'end', 800, true);
+  s += txt(258, 96, 10, 'KM/H', P.label, 'end', 700);
+  s += txt(258, 124, 28, live ? Math.round(S.speed) : '--', live ? P.ink : P.label, 'end', 800, true);
+  s += txt(300, 96, 10, 'FUEL L', P.label, 'end', 700);
+  s += txt(300, 124, 28, live ? Math.round(S.fuel) : '--', !live ? P.label : (S.fuel < 8 ? P.hot : P.ink), 'end', 800, true);
+
+  // Bottom tiles: OIL (128), WAT (192), AIR (256)
+  const tile = (x, name, v, temp) => {
+    let bg = P.panel;
+    if (temp && live) bg = v < 80 ? P.cold : (v > 120 ? P.hot : (v > 110 ? P.accent : P.panel));
+    const flood = bg !== P.panel;
+    const fg = flood ? (bg === P.accent ? P.black : P.ink) : (live ? P.ink : P.label);
+    const lb = flood ? (bg === P.accent ? P.black : P.ink) : P.label;
+    return `<rect x="${x}" y="129" width="61" height="40" rx="4" fill="${bg}"/>`
+      + txt(x + 4, 139, 10, name, lb, 'start', 700)
+      + txt(x + 59, 167, 38, live ? Math.round(v) : '--', fg, 'end', 800, true);
+  };
+  s += tile(128, 'OIL', S.oil, true) + tile(192, 'WAT', S.cool, true) + tile(256, 'AIR', S.iat, false);
+  return s;
+}
+
+function drawDialog(say, card) {
+  if (!say && !card) return '';
+  if (card) {
+    const col = RANK_COL[card.rank] || P.hot;
+    const down = card.to < card.from;
+    const tri = down ? `M33 120 L41 120 L37 128 Z` : `M33 128 L41 128 L37 120 Z`;
+    const badge = card.kind === 'heeltoe' ? 'HEEL-TOE' : card.rank;
+    const unit = card.kind === 'heeltoe' ? 'heel-toe' : 'rpm';
+    return `<rect x="3" y="113" width="118" height="54" rx="5" fill="${P.bg}" fill-opacity="0.92" stroke="${col}" stroke-width="1.2"/>`
+      + txt(9, 131, 18, card.from, P.ink, 'start', 800, true)
+      + `<path d="${tri}" fill="${col}"/>`
+      + txt(42, 131, 18, card.to, P.ink, 'start', 800, true)
+      + `<rect x="50" y="117" width="66" height="17" rx="3" fill="${col}"/>`
+      + txt(83, 130, 11, badge, P.black, 'middle', 900)
+      + txt(9, 160, 22, `${card.gap > 0 ? '+' : ''}${card.gap}`, col, 'start', 800, true)
+      + txt(116, 160, 10, unit, P.label, 'end', 700);
+  }
+  const lines = wrap(say, 16).slice(0, 2);
+  let s = `<rect x="3" y="113" width="118" height="54" rx="5" fill="${P.bg}" fill-opacity="0.92" stroke="${P.accent}" stroke-width="1.2"/>`
+    + `<rect x="5" y="114" width="114" height="4" fill="url(#haz)"/>`;
+  if (lines.length === 2) {
+    s += txt(62, 140, 14, lines[0], P.ink, 'middle', 700) + txt(62, 157, 14, lines[1], P.ink, 'middle', 700);
+  } else if (lines.length === 1) {
+    s += txt(62, 149, 14, lines[0], P.ink, 'middle', 700);
+  }
+  return s;
+}
+
+// ---------- state & mood priority (anime_page.h) ----------
+const S = { rpm: 900, speed: 0, gear: 0, oil: 38, cool: 52, fuel: 38, iat: 14, clu: 0, brk: 0, thr: 0, link: true, clutch: false, kind: '', still: 0, rpmHold: null, pedalFlash: null, gLat: 0, gLong: 0, gOverride: null };
+let ev = null;   // { card, mood, say, until }
+let t = 0;
+let animOn = true, lcdFps = false, lastDrawT = -1, anim = null, wasExcited = false;
+let gOn = true, gHold = false, gManual = null, gScriptLat = 0, gScriptLon = null;
+const GPHYS = { lat: 0, lon: 0, vLat: 0, vLon: 0 };
+const ANIM_DUR = { paperSpin: 0.95, shake: 0.65, spin360: 0.85, hop: 0.55, pop: 0.35, tilt: 0.5 };
+function triggerAnim(kind) { if (animOn && ANIM_DUR[kind]) anim = { kind, start: t, dur: ANIM_DUR[kind] }; }
+
+const RANK_MOOD = { PERFECT: 'cheer', GREAT: 'happy', GOOD: 'okay', MISS: 'ouch' };
+function fireShift(kind, from, to, rank, gap) {
+  ev = { card: { kind, from, to, rank, gap }, mood: RANK_MOOD[rank] || 'ouch', say: null, until: t + 2.8 };
+  if (kind === 'heeltoe') triggerAnim('paperSpin');
+  else if (rank === 'MISS') triggerAnim('shake');
+  else if (rank === 'PERFECT' || rank === 'GREAT') triggerAnim('hop');
+  else if (rank === 'GOOD') triggerAnim('tilt');
+}
+
+function moodNow() {
+  if (!S.link) return ['lost', "Can't hear the car...", 'link lost'];
+  if (ev && t < ev.until) return [ev.mood, ev.say, ev.card ? 'shift result' : 'welcome'];
+  if (S.clutch && S.kind === 'heeltoe') return ['worried', 'Heel-toe! Blip it!', 'clutch + brake, heel-toe'];
+  if (S.clutch && S.kind === 'down') return ['worried', 'Blip it! Blip it!', 'clutch + brake, downshift'];
+  if (!oilCold(S.oil) && S.rpm >= 7000) return ['excited', 'SHIFT!!', '7000+ rpm (warm)'];
+  if (oilCold(S.oil) && S.rpm > limitOf(S.oil)) return ['pout', "I'm still cold!", 'cold oil > 4000 rpm'];
+  if (gOn) {
+    const gMag = Math.hypot(S.gLat, S.gLong), aLat = Math.abs(S.gLat), aLon = Math.abs(S.gLong);
+    if (gMag > 0.40) {
+      if (aLon >= aLat) {
+        if (S.gLong >= 0.40) return ['excited', S.gLong >= 0.65 ? 'Full send!!' : null, `accel +${S.gLong.toFixed(2)} g`];
+        if (S.gLong <= -0.40) return ['ouch', S.gLong <= -0.65 ? 'Whoa! Brakes!' : null, `braking ${S.gLong.toFixed(2)} g`];
+      } else {
+        const dir = S.gLat > 0 ? 'left turn' : 'right turn';
+        if (aLat >= 0.65) return ['overload', aLat >= 0.85 ? 'Too fast!!' : null, `${dir} ${aLat.toFixed(2)} g`];
+        return ['worried', null, `${dir} ${aLat.toFixed(2)} g`];
+      }
+    }
+  }
+  if (!oilCold(S.oil) && S.rpm >= 6000) return ['overload', null, '6000+ rpm (warm)'];
+  if (!oilCold(S.oil) && S.rpm >= 5000) return ['worried', null, '5000+ rpm (warm)'];
+  if (oilCold(S.oil)) return ['cold', 'Warm me up~ under 4000 pls', 'oil below 80 °C'];
+  if (S.fuel < 8) return ['worried', 'Bingo fuel?', 'low fuel (<8 L)'];
+  if (S.still > 8) return ['sleepy', null, 'parked at idle'];
+  return ['normal', null, 'normal'];
+}
+
+// ---------- demo drive script (chapters + heel-and-toe) ----------
+function setSpeed() { S.speed = S.gear ? speedFor(S.rpm, S.gear) : 0; }
+const ramp = (to, dur) => { let a; return { dur, start() { a = S.rpm; }, tick(p) { S.rpm = a + (to - a) * p; setSpeed(); } }; };
+const hold = (dur, start) => ({ dur, start, tick() { S.rpm += (Math.random() - .5) * 8; setSpeed(); } });
+const set = fn => ({ dur: 0, start: fn, tick() {} });
+function up(to, rank, gap) {
+  let a, from, tgt;
+  return { dur: .7, start() { a = S.rpm; from = S.gear; S.clutch = true; S.kind = 'up'; tgt = targetRpm(S.speed, to); },
+    tick(p) { if (p < .5) S.rpm = a + (tgt - 150 - a) * (p / .5); else { S.gear = to; S.clutch = false; S.rpm = tgt + gap * (1 - (p - .5) / .5); } },
+    end() { S.gear = to; S.clutch = false; S.rpm = tgt; fireShift('up', from, to, rank, gap); } };
+}
+function down(to, rank, gap) {
+  let a, from, tgt, spd;
+  return { dur: 1.6, start() { a = S.rpm; from = S.gear; spd = S.speed; S.clutch = true; S.kind = 'down'; tgt = targetRpm(spd, to); },
+    tick(p) {
+      if (p < .2) S.rpm = a + (900 - a) * (p / .2) * .6;
+      else if (p < .65) { const q = (p - .2) / .45; S.rpm = S.rpm + ((tgt + gap) - S.rpm) * Math.min(1, q * 1.6); }
+      else { S.gear = to; S.clutch = false; S.rpm = (tgt + gap) + (tgt - (tgt + gap)) * ((p - .65) / .35); }
+      S.speed = spd;
+    },
+    end() { S.gear = to; S.clutch = false; S.rpm = tgt; fireShift('down', from, to, rank, gap); } };
+}
+function heeltoe(to, rank, gap) {
+  let a, from, tgt, spd;
+  return { dur: 1.6, start() { a = S.rpm; from = S.gear; spd = S.speed; S.clutch = true; S.kind = 'heeltoe'; },
+    tick(p) {
+      S.speed = spd * (1 - 0.16 * p);
+      gScriptLon = -0.68 * Math.sin(p * Math.PI);
+      gScriptLat = 0.38 * Math.sin(p * Math.PI);
+      tgt = targetRpm(S.speed, to);
+      if (p < .22) S.rpm = a + (900 - a) * (p / .22) * .55;
+      else if (p < .65) { const q = (p - .22) / .43; S.rpm = S.rpm + ((tgt + gap) - S.rpm) * Math.min(1, q * 1.6); }
+      else { S.gear = to; S.clutch = false; S.rpm = (tgt + gap) + (tgt - (tgt + gap)) * ((p - .65) / .35); }
+    },
+    end() { S.gear = to; S.clutch = false; S.rpm = tgt; gScriptLon = null; gScriptLat = 0; fireShift('heeltoe', from, to, rank, gap); } };
+}
+function corner(latG, dur) {
+  return { dur, start() {}, tick(p) { gScriptLat = Math.sin(p * Math.PI) * latG; }, end() { gScriptLat = 0; } };
+}
+function welcome() { ev = { card: null, mood: 'welcome', say: "Ohayo~! Let's drive!", until: t + 3 }; triggerAnim('hop'); }
+const SCRIPT = [
+  set(() => { Object.assign(S, { rpm: 900, gear: 0, speed: 0, oil: 38, cool: 52, fuel: 38, iat: 14, link: true }); gScriptLat = 0; gScriptLon = null; welcome(); }), hold(3), hold(3.5),
+  set(() => { S.gear = 1; }), ramp(4700, 2.5), up(2, 'GREAT', 400), hold(2),
+  set(() => Object.assign(S, { oil: 88, cool: 86, iat: 24 })), ramp(7150, 3.2), up(3, 'PERFECT', 40), hold(1.5),
+  ramp(6100, 2.4), up(4, 'GOOD', 800), ramp(3800, 1.8),
+  corner(0.52, 1.8), corner(-0.74, 2.0),
+  heeltoe(3, 'PERFECT', 25), hold(3.0),
+  down(2, 'MISS', -1800), hold(3.2),
+  set(() => { S.link = false; }), hold(3.5), set(() => { S.link = true; }), hold(1),
+  set(() => { S.fuel = 6; }), hold(3.5),
+  set(() => { S.gear = 0; }), ramp(880, 1.5), hold(10),
+];
+let step = -1, stepT = 0, playing = true;
+function nextStep() {
+  step = (step + 1) % SCRIPT.length; stepT = 0;
+  const s = SCRIPT[step]; if (s.start) s.start();
+  if (s.dur === 0) nextStep();
+}
+nextStep();
+
+// ---------- SVG skeleton, art & animation engine ----------
+const defs = `<defs>
+  <radialGradient id="iris" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="${C.iris1}"/><stop offset="1" stop-color="${C.iris2}"/></radialGradient>
+  <linearGradient id="gloomFade" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${P.gloom}" stop-opacity="0.34"/><stop offset="72%" stop-color="${P.gloom}" stop-opacity="0.32"/><stop offset="100%" stop-color="${P.gloom}" stop-opacity="0"/></linearGradient>
+  <pattern id="haz" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="${P.accent}"/><rect x="3" width="3" height="6" fill="${P.black}"/></pattern>
+  <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="${P.panel}"/><rect width="1.6" height="5" fill="${P.hatch}"/></pattern>
+</defs>`;
+const ART_DIR = './lcd/';
+const ART_DATA = null;   // standalone build (anime_sprites.py) puts the sprites here as data URLs
+const POSE = {
+  normal: '01_normal', happy: '02_happy', cheer: '03_cheer', okay: '04_okay', ouch: '05_ouch',
+  focus: '06_focus', shift: '07_shift', worried: '08_worried', pout: '09_pout', cold: '10_cold',
+  lost: '11_lost', sleepy: '12_sleepy', welcome: '13_welcome', excited: '14_excited', overload: '16_overload',
+};
+const BLINK_MOODS = new Set(['normal', 'okay', 'focus', 'shift', 'worried', 'pout', 'cold', 'lost', 'welcome', 'excited', 'overload']);
+let art = 'gemini', colours = 'lcd';
+function blinkHref(mood) {
+  if (!BLINK_MOODS.has(mood)) return null;
+  const file = `gemini_${POSE[mood]}_blink.png`;
+  return ART_DATA ? ART_DATA[file] : ART_DIR + file;
+}
+function artHref(set, mood, col = colours) {
+  let pose = POSE[mood];
+  if (set === 'gpt' && (mood === 'excited' || mood === 'overload')) set = 'gemini';
+  if (set === 'gpt' && mood === 'sleepy') pose += '_b';
+  let file;
+  if (set === 'gemini') {
+    file = col === 'lcd' ? `gemini_${pose}_lcd.png` : col === 'full' ? `gemini_${pose}_alpha.png` : `gemini_${pose}_16.png`;
+  } else {
+    file = `gpt_${pose}_${col === 'lcd' ? '256' : col}.png`;
+  }
+  return ART_DATA ? ART_DATA[file] : ART_DIR + file;
+}
+function spriteWidth(set, col) { return (set === 'gemini' && col === 'lcd') ? 152 : 124; }
+
+function skeleton(svg) {
+  svg.innerHTML = defs
+    + `<defs><clipPath id="gclip-${svg.id}"><rect x="0" y="0" width="176" height="170"/></clipPath></defs>`
+    + `<rect width="320" height="170" fill="${P.bg}"/>`
+    + `<g clip-path="url(#gclip-${svg.id})"><g class="ggforce"><g class="ganim"><g class="gbody"></g><image class="art" x="0" y="0" width="152" height="170" preserveAspectRatio="none" style="image-rendering:pixelated"/><image class="blink" x="0" y="0" width="152" height="170" preserveAspectRatio="none" style="image-rendering:pixelated;display:none"/></g></g></g>`
+    + `<g class="ggloom"></g>`
+    + `<g class="gauge"></g>`
+    + `<g class="gfx"></g>`
+    + `<g class="gdlg"></g>`;
+}
+
+function gForceTransform() {
+  if (!gOn || Math.hypot(GPHYS.lat, GPHYS.lon) < 0.005) return '';
+  const lat = Math.max(-1.2, Math.min(1.2, GPHYS.lat));
+  const lon = Math.max(-1.2, Math.min(1.2, GPHYS.lon));
+  const scale = Math.max(0.76, Math.min(1.26, 1 + lon * 0.22));
+  const dy = -lon * 4.5;
+  const rot = lat * 15.0;
+  const dx = lat * 4.0;
+  return `translate(${(62 + dx).toFixed(2)} ${(235 + dy).toFixed(2)}) rotate(${rot.toFixed(2)}) translate(-62 -235) translate(62 168) scale(${scale.toFixed(3)}) translate(-62 -168)`;
+}
+
+function spriteTransform(m, nowT) {
+  if (!animOn) return { tf: '', activeName: '' };
+  let dx = 0, dy = 0, rot = 0, sx = 1, sy = 1, px = 62, py = 170;
+  let activeName = '';
+  if (anim) {
+    const u = (nowT - anim.start) / anim.dur;
+    if (u >= 1) anim = null;
+    else {
+      activeName = anim.kind;
+      const easeOut = 1 - Math.pow(1 - u, 3);
+      if (anim.kind === 'paperSpin') {
+        px = 62; py = 85;
+        let c = Math.cos(2 * 2 * Math.PI * easeOut);
+        if (Math.abs(c) < 0.03) c = c < 0 ? -0.03 : 0.03;
+        sx = c;
+        dy = -Math.abs(Math.sin(u * Math.PI * 2)) * 4;
+      } else if (anim.kind === 'shake') {
+        px = 62; py = 170;
+        dx = Math.sin(u * 48) * (1 - u) * 7;
+        dy = Math.cos(u * 38) * (1 - u) * 2.5;
+        rot = Math.sin(u * 42) * (1 - u) * 4;
+      } else if (anim.kind === 'spin360') {
+        px = 62; py = 85;
+        rot = 360 * easeOut;
+        const sc = 1 - 0.14 * Math.sin(u * Math.PI);
+        sx = sc; sy = sc;
+      } else if (anim.kind === 'hop') {
+        px = 62; py = 170;
+        const bounce = Math.abs(Math.sin(u * Math.PI * 2)) * (1 - 0.35 * u);
+        sy = 1 + 0.07 * bounce - 0.04 * (1 - bounce) * (1 - u);
+        sx = 1 / Math.sqrt(sy);
+      } else if (anim.kind === 'pop') {
+        px = 62; py = 95;
+        const sc = 1 + 0.09 * Math.sin(u * Math.PI);
+        sx = sc; sy = sc;
+      } else if (anim.kind === 'tilt') {
+        px = 62; py = 170;
+        rot = Math.sin(u * Math.PI * 2) * (1 - u) * 5;
+      }
+    }
+  }
+  if (!anim) {
+    if (['normal', 'cold', 'sleepy', 'happy', 'welcome'].includes(m.name)) {
+      sy *= 1 + 0.012 * Math.sin(nowT * 2.2);
+    }
+    if (S.link && S.gear > 0 && S.rpm >= 5000) {
+      const k = Math.min(1, (S.rpm - 5000) / 2200);
+      const a = k * k;
+      dx += Math.sin(nowT * 36) * 0.9 * a;
+      dy += Math.cos(nowT * 29) * 0.5 * a;
+    }
+    if (S.clutch && (S.kind === 'down' || S.kind === 'heeltoe')) {
+      rot += Math.sin(nowT * 14) * 2.2;
+    }
+    if (m.name === 'ouch') dy += 3;
+  }
+  const tf = `translate(${(px + dx).toFixed(2)} ${(py + dy).toFixed(2)}) rotate(${rot.toFixed(2)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)}) translate(${-px} ${-py})`;
+  return { tf, activeName };
+}
+
+let blinkOn = true, blinkUntil = 0, nextBlink = 2, doubleBlinkAt = -1;
+function draw(svg, m, say, blink, tf, gf, why) {
+  const q = sel => svg.querySelector(sel);
+  q('.ggforce').setAttribute('transform', gf);
+  q('.ganim').setAttribute('transform', tf);
+  const img = q('.art');
+  const blk = q('.blink');
+  if (art === 'placeholder') {
+    img.style.display = 'none';
+    blk.style.display = 'none';
+    q('.gbody').innerHTML = girl(m, t, blink);
+    q('.gfx').innerHTML = fxLayer(m.name, t, why);
+  } else {
+    const href = artHref(art, m.name);
+    const w = spriteWidth(art === 'gpt' && (m.name === 'excited' || m.name === 'overload') ? 'gemini' : art, colours);
+    img.setAttribute('width', w);
+    if (img.getAttribute('href') !== href) img.setAttribute('href', href);
+    img.style.display = '';
+    const bh = art === 'gemini' && blink ? blinkHref(m.name) : null;
+    if (bh) {
+      if (blk.getAttribute('href') !== bh) blk.setAttribute('href', bh);
+      blk.style.display = '';
+    } else {
+      blk.style.display = 'none';
+    }
+    q('.gbody').innerHTML = '';
+    q('.gfx').innerHTML = fxLayer(m.name, t, why);
+  }
+  q('.ggloom').innerHTML = (m.name === 'ouch' && why === 'shift result') ? `<rect x="0" y="0" width="166" height="170" fill="url(#gloomFade)"/>` : '';
+  q('.gauge').innerHTML = drawGauge(S, svg.id);
+  q('.gdlg').innerHTML = drawDialog(say, ev && t < ev.until ? ev.card : null);
+}
+
+const gpad = document.getElementById('gpad'), gctx = gpad.getContext('2d');
+function drawGpad() {
+  const W = 128, C0 = 64, R1 = 50;
+  gctx.clearRect(0, 0, W, W);
+  gctx.fillStyle = P.bg; gctx.fillRect(0, 0, W, W);
+  gctx.strokeStyle = P.divider; gctx.lineWidth = 1;
+  gctx.beginPath(); gctx.moveTo(C0, 8); gctx.lineTo(C0, W - 8); gctx.moveTo(8, C0); gctx.lineTo(W - 8, C0); gctx.stroke();
+  gctx.beginPath(); gctx.arc(C0, C0, R1, 0, Math.PI * 2); gctx.stroke();
+  gctx.save(); gctx.setLineDash([3, 3]); gctx.strokeStyle = P.label;
+  gctx.beginPath(); gctx.arc(C0, C0, R1 * 0.4, 0, Math.PI * 2); gctx.stroke(); gctx.restore();
+  gctx.fillStyle = P.label; gctx.font = '700 8px Barlow, sans-serif'; gctx.textAlign = 'center';
+  gctx.fillText('BRAKE', C0, 11); gctx.fillText('ACCEL', C0, W - 5);
+  gctx.fillText('0.4g', C0 + 18, C0 - R1 * 0.4 + 3);
+  gctx.textAlign = 'left'; gctx.fillText('R', 5, C0 + 3);
+  gctx.textAlign = 'right'; gctx.fillText('L', W - 5, C0 + 3);
+  const bx = C0 + GPHYS.lat * R1, by = C0 + GPHYS.lon * R1;
+  gctx.fillStyle = 'rgba(255,200,30,0.32)';
+  gctx.beginPath(); gctx.arc(bx, by, 7, 0, Math.PI * 2); gctx.fill();
+  const tx = C0 + S.gLat * R1, ty = C0 + S.gLong * R1;
+  gctx.strokeStyle = P.accent; gctx.lineWidth = 1.5;
+  gctx.beginPath(); gctx.moveTo(C0, C0); gctx.lineTo(tx, ty); gctx.stroke();
+  gctx.fillStyle = Math.hypot(S.gLat, S.gLong) > 0.4 ? P.accent : P.ink;
+  gctx.beginPath(); gctx.arc(tx, ty, 4.2, 0, Math.PI * 2); gctx.fill();
+}
+
+for (const [k, m] of Object.entries(MOODS)) m.name = k;
+const lcd = document.getElementById('lcd'), lcdSmall = document.getElementById('lcdSmall'), status = document.getElementById('status');
+skeleton(lcd); skeleton(lcdSmall);
+let last = performance.now(), prevSpeed = S.speed;
+function loop(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now; t += dt;
+  if (playing) {
+    stepT += dt; const s = SCRIPT[step]; const p = Math.min(1, stepT / s.dur);
+    s.tick(p);
+    if (p >= 1) { if (s.end) s.end(); nextStep(); }
+  }
+  if (S.rpmHold && t < S.rpmHold.until) { S.rpm = S.rpmHold.rpm + Math.sin(t * 30) * 40; setSpeed(); }
+  else if (S.rpmHold) { S.rpm = S.rpmHold.back; S.rpmHold = null; setSpeed(); }
+  if (gManual) {
+    S.gLat = gManual.lat; S.gLong = gManual.lon;
+  } else if (S.gOverride && t < S.gOverride.until) {
+    if (S.gOverride.kind === 'scurve') {
+      const q = 1 - (S.gOverride.until - t) / 3.0;
+      S.gLat = Math.sin(q * Math.PI * 2) * 0.72;
+      S.gLong = -0.25 * Math.sin(q * Math.PI);
+    } else {
+      S.gLat = S.gOverride.lat; S.gLong = S.gOverride.lon;
+    }
+  } else {
+    S.gOverride = null;
+    const rawLon = gScriptLon !== null ? gScriptLon : Math.max(-1.1, Math.min(0.8, ((S.speed - prevSpeed) / 3.6) / Math.max(dt, 1e-3) / 9.81));
+    S.gLong += (rawLon - S.gLong) * Math.min(1, dt * 10);
+    S.gLat += (gScriptLat - S.gLat) * Math.min(1, dt * 12);
+  }
+  prevSpeed = S.speed;
+  {
+    const gMag = Math.hypot(S.gLat, S.gLong);
+    let tgtLat = 0, tgtLon = 0;
+    if (gOn && S.link && gMag > 0.40) {
+      const eff = Math.min(1.2, (gMag - 0.40) * 1.45) / gMag;
+      tgtLat = S.gLat * eff;
+      tgtLon = S.gLong * eff;
+    }
+    const omega = 15, zeta = 0.68, sub = 4, sdt = dt / sub;
+    for (let i = 0; i < sub; i++) {
+      GPHYS.vLat += (omega * omega * (tgtLat - GPHYS.lat) - 2 * zeta * omega * GPHYS.vLat) * sdt;
+      GPHYS.lat += GPHYS.vLat * sdt;
+      GPHYS.vLon += (omega * omega * (tgtLon - GPHYS.lon) - 2 * zeta * omega * GPHYS.vLon) * sdt;
+      GPHYS.lon += GPHYS.vLon * sdt;
+    }
+  }
+  const isExcited = S.link && !oilCold(S.oil) && S.rpm >= 7000;
+  if (isExcited && !wasExcited) triggerAnim('pop');
+  wasExcited = isExcited;
+  S.still = (S.speed < 1 && S.rpm < 1100) ? S.still + dt : 0;
+  {
+    const rising = (S.rpm - (S.lastRpm ?? S.rpm)) / Math.max(dt, 1e-3) > 600; S.lastRpm = S.rpm;
+    if (S.pedalFlash && t < S.pedalFlash.until) {
+      S.clu = S.pedalFlash.clu; S.brk = S.pedalFlash.brk; S.thr = S.pedalFlash.thr;
+    } else {
+      S.pedalFlash = null;
+      const down = S.clutch && S.kind === 'down';
+      const ht = S.clutch && S.kind === 'heeltoe';
+      const tc = S.clutch ? 1 : 0, tb = ht ? .85 : down ? .4 : 0;
+      const tt = ht ? (rising ? .75 : 0) : down ? (rising ? .65 : 0) : S.clutch ? 0 : rising ? .85 : S.speed > 1 ? .18 : 0;
+      const k = Math.min(1, dt * 14);
+      S.clu += (tc - S.clu) * k; S.brk += (tb - S.brk) * k; S.thr += (tt - S.thr) * k;
+    }
+  }
+  if (blinkOn && t > nextBlink) {
+    blinkUntil = t + .14;
+    doubleBlinkAt = Math.random() < .18 ? t + .25 : -1;
+    nextBlink = t + 2.6 + Math.random() * 2.6;
+  }
+  if (blinkOn && doubleBlinkAt > 0 && t >= doubleBlinkAt) {
+    blinkUntil = t + .13;
+    doubleBlinkAt = -1;
+  }
+  const [moodName, say, why] = moodNow(), m = MOODS[moodName];
+  const blink = blinkOn && t < blinkUntil && (art === 'placeholder' ? m.eyes === 'open' : (art === 'gemini' && BLINK_MOODS.has(moodName)));
+  const { tf, activeName } = spriteTransform(m, t);
+  const gf = gForceTransform();
+  if (!lcdFps || lastDrawT < 0 || t - lastDrawT >= 0.05) {
+    lastDrawT = t;
+    draw(lcd, m, say, blink, tf, gf, why); draw(lcdSmall, m, say, blink, tf, gf, why);
+  }
+  drawGpad();
+  const animTxt = activeName ? ` · anim: <b>${activeName}</b>` : '';
+  const blinkTxt = blink ? ` · <b>blink</b>` : '';
+  const gTxt = ` · G: <b>${S.gLat >= 0 ? '+' : ''}${S.gLat.toFixed(2)}</b> lat / <b>${S.gLong >= 0 ? '+' : ''}${S.gLong.toFixed(2)}</b> long`;
+  status.innerHTML = `Mood: <b>${moodName}</b> · because: <b>${why}</b>${animTxt}${blinkTxt}${gTxt} · gear ${S.gear || 'N'} · ${Math.round(S.rpm)} rpm · oil ${Math.round(S.oil)} °C`;
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ---------- controls ----------
+const playBtn = document.getElementById('play');
+playBtn.onclick = () => { playing = !playing; playBtn.classList.toggle('on', playing); playBtn.textContent = playing ? 'Demo drive: playing' : 'Demo drive: paused'; };
+function choice(attr, apply) {
+  document.querySelectorAll(`[${attr}]`).forEach(b => b.onclick = () => {
+    document.querySelectorAll(`[${attr}]`).forEach(o => o.classList.toggle('on', o === b));
+    apply(b.getAttribute(attr)); buildSheet();
+  });
+}
+choice('data-art', v => art = v);
+choice('data-col', v => colours = v);
+
+const GAPS = { up: { PERFECT: 40, GREAT: 380, GOOD: 780, MISS: -1400 }, down: { PERFECT: 30, MISS: -1800 } };
+document.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => {
+  const [k, g] = b.dataset.ev.split(':');
+  if (k === 'up' || k === 'down') {
+    const g0 = Math.max(1, Math.min(5, S.gear || 2));
+    const from = k === 'up' ? g0 : Math.max(2, g0), to = k === 'up' ? from + 1 : from - 1;
+    fireShift(k, from, to, g, GAPS[k][g]);
+  } else if (k === 'heeltoe') {
+    const from = Math.max(2, Math.min(6, S.gear || 4));
+    fireShift('heeltoe', from, from - 1, 'PERFECT', 25);
+    S.pedalFlash = { until: t + 0.45, clu: 1, brk: 0.85, thr: 0.75 };
+  } else if (k === 'rpm') {
+    const target = Number(g);
+    S.oil = 88; if (!S.gear) S.gear = 2;
+    S.rpmHold = { rpm: target, until: t + 2.5, back: S.rpm };
+    if (target >= 7000) triggerAnim('pop');
+  } else if (k === 'cold') { S.oil = S.oil < 80 ? 88 : 38; }
+  else if (k === 'link') S.link = !S.link;
+  else if (k === 'fuel') S.fuel = S.fuel < 8 ? 38 : 6;
+  else if (k === 'welcome') welcome();
+});
+
+const animBtn = document.getElementById('animToggle');
+animBtn.onclick = () => { animOn = !animOn; if (!animOn) anim = null; animBtn.classList.toggle('on', animOn); animBtn.textContent = animOn ? 'Animations: on' : 'Animations: off'; };
+const blinkBtn = document.getElementById('blinkToggle');
+blinkBtn.onclick = () => {
+  blinkOn = !blinkOn;
+  if (!blinkOn) { blinkUntil = 0; doubleBlinkAt = -1; }
+  blinkBtn.classList.toggle('on', blinkOn);
+  blinkBtn.textContent = blinkOn ? 'Blink: on' : 'Blink: off';
+};
+document.getElementById('blinkNow').onclick = () => {
+  if (!blinkOn) { blinkOn = true; blinkBtn.classList.add('on'); blinkBtn.textContent = 'Blink: on'; }
+  blinkUntil = t + .16; doubleBlinkAt = -1; lastDrawT = -1;
+};
+const fpsBtn = document.getElementById('fpsToggle');
+fpsBtn.onclick = () => { lcdFps = !lcdFps; lastDrawT = -1; fpsBtn.classList.toggle('on', lcdFps); fpsBtn.textContent = lcdFps ? 'Rate: 20 fps (LCD)' : 'Rate: 60 fps'; };
+document.querySelectorAll('[data-anim]').forEach(b => b.onclick = () => {
+  if (!animOn) { animOn = true; animBtn.classList.add('on'); animBtn.textContent = 'Animations: on'; }
+  triggerAnim(b.dataset.anim);
+});
+
+const gBtn = document.getElementById('gToggle');
+gBtn.onclick = () => { gOn = !gOn; gBtn.classList.toggle('on', gOn); gBtn.textContent = gOn ? 'G-force: on' : 'G-force: off'; };
+const gHoldBtn = document.getElementById('gHold');
+gHoldBtn.onclick = () => {
+  gHold = !gHold;
+  if (!gHold) { gManual = null; S.gOverride = null; }
+  gHoldBtn.classList.toggle('on', gHold);
+  gHoldBtn.textContent = gHold ? 'Hold G: on' : 'Hold G: off';
+};
+const G_PRESETS = {
+  accel:  { lat: 0, lon: 0.65, dur: 2.2 },
+  brake:  { lat: 0, lon: -0.92, dur: 2.2 },
+  left:   { lat: 0.52, lon: 0, dur: 2.2 },
+  right:  { lat: -0.82, lon: 0, dur: 2.2 },
+  scurve: { lat: 0, lon: 0, dur: 3.0, kind: 'scurve' },
+};
+document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+  const k = b.dataset.g;
+  if (k === 'zero') { gManual = null; S.gOverride = null; S.gLat = 0; S.gLong = 0; return; }
+  if (!gOn) { gOn = true; gBtn.classList.add('on'); gBtn.textContent = 'G-force: on'; }
+  gManual = null;
+  const p = G_PRESETS[k];
+  S.gOverride = { lat: p.lat, lon: p.lon, until: t + (gHold ? 3600 : p.dur), kind: p.kind || '' };
+});
+let gDragging = false;
+function gFromPointer(e) {
+  const r = gpad.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * 128 - 64;
+  const y = (e.clientY - r.top) / r.height * 128 - 64;
+  const lat = Math.max(-1.1, Math.min(1.1, x / 50));
+  const lon = Math.max(-1.1, Math.min(1.1, y / 50));
+  if (!gOn) { gOn = true; gBtn.classList.add('on'); gBtn.textContent = 'G-force: on'; }
+  S.gOverride = null;
+  gManual = { lat, lon };
+}
+gpad.addEventListener('pointerdown', e => { gDragging = true; gpad.setPointerCapture(e.pointerId); gFromPointer(e); });
+gpad.addEventListener('pointermove', e => { if (gDragging) gFromPointer(e); });
+gpad.addEventListener('pointerup', () => { gDragging = false; if (!gHold) gManual = null; });
+gpad.addEventListener('pointercancel', () => { gDragging = false; if (!gHold) gManual = null; });
+
+// ---------- expression sheet: all 15 moods ----------
+function buildSheet() {
+  const sheet = document.getElementById('sheet'); sheet.innerHTML = '';
+  for (const [name, m] of Object.entries(MOODS)) {
+    const fig = document.createElement('figure');
+    const hasGpt = name !== 'excited' && name !== 'overload';
+    const pair = hasGpt
+      ? ['gpt', 'gemini'].map(set => `<img src="${artHref(set, name)}" alt="${set} ${name}" title="${set === 'gpt' ? 'ChatGPT' : 'Gemini'}">`).join('')
+      : `<img class="solo" src="${artHref('gemini', name)}" alt="gemini ${name}" title="Gemini">`;
+    fig.innerHTML = `<div class="pair">${pair}</div><figcaption><b>${name}</b>${m.when}</figcaption>`;
+    sheet.appendChild(fig);
+  }
+}
+buildSheet();
+</script>
+</body>
+</html>

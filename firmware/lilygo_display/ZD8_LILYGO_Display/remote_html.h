@@ -219,6 +219,7 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
 .retry:active{background:var(--press)}
 .shiftbtns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .shiftbtns .retry{min-height:46px}
+.shiftbtns a.retry{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .retry:disabled{opacity:.4}
 .shiftnote{margin:12px 0 0;font-size:13px;opacity:.75}
 .legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 0}
@@ -430,7 +431,7 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
               <rect x=".6" y=".6" width="62.8" height="32.8"/>
               <path d="M32 5l2.7 9.3L44 17l-9.3 2.7L32 29l-2.7-9.3L20 17l9.3-2.7z" fill="currentColor" stroke="none"/>
             </svg>
-            <span class="pt"><span class="pn">Alcy1</span><span class="pd">Alcy1 shift game screen</span></span>
+            <span class="pt"><span class="pn">Alcy2</span><span class="pd">Alcy2 anime gauge, shift ratings</span></span>
             <span class="ps"></span>
           </button>
         </div>
@@ -470,18 +471,20 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
       </section>
 
       <section class="card sec" aria-labelledby="shiftH">
-        <h2 id="shiftH" class="label">Shift light bench test</h2>
+        <h2 id="shiftH" class="label">Shift light</h2>
         <div class="rows">
           <div class="row"><span class="k">Knob</span><span id="knobV" class="chip">—</span></div>
           <div class="row"><span class="k">Knob sets brightness</span><span id="knobOnV" class="chip">—</span></div>
           <div class="row"><span class="k">LEDs</span><span id="ledV" class="chip">—</span></div>
         </div>
         <div class="shiftbtns">
-          <button type="button" id="knobBtn" class="retry" disabled>Use knob</button>
-          <button type="button" id="ledDemo" class="retry" disabled>Run LED demo</button>
+          <button type="button" id="knobBtn" class="retry" disabled>Back to knob</button>
+          <button type="button" id="ledLive" class="retry" disabled>LEDs live</button>
+          <button type="button" id="ledDemo" class="retry" disabled>Bench test</button>
           <button type="button" id="ledOff" class="retry" disabled>LEDs off</button>
+          <a id="ledSettings" class="retry" href="/leds" target="_top">LED settings</a>
         </div>
-        <p class="shiftnote">The knob reads GPIO1. While the knob sets brightness, the slider above waits. The demo loops chase, red, green, blue, shift sweep, flash and rainbow on 10 LEDs until you press LEDs off.</p>
+        <p class="shiftnote">The knob reads GPIO1 and sets the screen and LED brightness by default. Moving the slider above overrides it for both; Back to knob returns control. The choice is kept after a restart. Live runs the strip from the car data with the saved LED settings. The bench test loops chase, red, green, blue, shift sweep, flash and rainbow until you press LEDs live or off.</p>
       </section>
     </div>
 
@@ -841,7 +844,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     num: $('brNum'), to: $('brTo'), bstate: $('brState'), range: $('brRange'),
     slider: $('slider'), segs: $('segs'), knob: $('knob'), down: $('brDown'), up: $('brUp'),
     age: $('age'), note: $('note'), retry: $('retry'),
-    knobV: $('knobV'), knobOnV: $('knobOnV'), ledV: $('ledV'), knobBtn: $('knobBtn'), ledDemo: $('ledDemo'), ledOff: $('ledOff'),
+    knobV: $('knobV'), knobOnV: $('knobOnV'), ledV: $('ledV'), knobBtn: $('knobBtn'), ledDemo: $('ledDemo'), ledOff: $('ledOff'), ledLive: $('ledLive'),
     pages: Array.prototype.slice.call(document.querySelectorAll('.page')),
     dashTab: $('dashTab'), settingsTab: $('settingsTab'),
     dashPanel: $('dashPanel'), settingsPanel: $('settingsPanel'),
@@ -1138,7 +1141,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     const l = j && j.leds && typeof j.leds === 'object' ? j.leds : null;
     const int = (v) => (Number.isInteger(v) ? v : null);
     return {
-      known: !!k && !!l && typeof k.on === 'boolean' && (l.mode === 'off' || l.mode === 'demo'),
+      known: !!k && !!l && typeof k.on === 'boolean' && ['off', 'demo', 'live', 'show'].includes(l.mode),
       on: !!k && k.on === true, mv: k ? int(k.mv) : null, pct: k ? int(k.pct) : null, lcd: k ? int(k.lcd) : null,
       mode: l ? l.mode : null, step: l && typeof l.step === 'string' ? l.step : null,
       scale: l && typeof l.scalePct === 'number' && Number.isFinite(l.scalePct) ? l.scalePct : null,
@@ -1282,7 +1285,8 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     if (st.inflight || document.hidden) return;
     const c = st.conf;
     if (c && st.wantPage === c.page) st.wantPage = null;
-    if (c && st.wantBright === c.brightness) st.wantBright = null;
+    // v0.5.22: while the knob rules, even the same level is sent: it is the manual override.
+    if (c && st.wantBright === c.brightness && !knobOn()) st.wantBright = null;
     if (st.wantPage !== null) { send('page', st.wantPage); return; }
     if (st.wantBright !== null) {
       const wait = st.lastSendAt + SEND_GAP_MS - Date.now();
@@ -1370,7 +1374,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
   }
 
   el.slider.addEventListener('pointerdown', (e) => {
-    if (!enabled() || knobOn() || drag) return;
+    if (!enabled() || drag) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, active: e.pointerType === 'mouse' };
     try { el.slider.setPointerCapture(e.pointerId); } catch (_) { /* capture is optional */ }
@@ -1401,10 +1405,10 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     if (wasActive) finishDrag();
   });
 
-  el.range.addEventListener('input', () => { if (enabled() && !knobOn()) setDesired(Number(el.range.value)); });
+  el.range.addEventListener('input', () => { if (enabled()) setDesired(Number(el.range.value)); });
 
   function nudge(d) {
-    if (!enabled() || knobOn()) return;
+    if (!enabled()) return;
     const base = st.ui !== null ? st.ui : st.conf.brightness;
     setDesired(base + d);
     render();
@@ -1418,6 +1422,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
   el.knobBtn.addEventListener('click', () => shiftSend('knob', knobOn() ? 'off' : 'on'));
   el.ledDemo.addEventListener('click', () => shiftSend('leds', 'demo'));
   el.ledOff.addEventListener('click', () => shiftSend('leds', 'off'));
+  el.ledLive.addEventListener('click', () => shiftSend('leds', 'live'));
   el.up.addEventListener('click', () => nudge(1));
 
   el.pages.forEach((b) => {
@@ -1743,13 +1748,13 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
       el.range.setAttribute('aria-valuetext', 'Unknown');
     }
     const sh = shiftState();
-    const slide = on && !sh.on;
+    const slide = on;   // v0.5.22: the slider always works; moving it overrides the knob
     el.range.disabled = !slide;
     el.slider.classList.toggle('off', !slide);
     el.down.disabled = !slide || want === null || want <= 1;
     el.up.disabled = !slide || want === null || want >= 16;
     if (sh.on && conf !== null) {
-      el.bstate.textContent = 'Knob sets it';
+      el.bstate.textContent = 'Knob sets it · slide to override';
       el.num.textContent = sh.lcd === null ? '--' : String(sh.lcd);
       el.to.textContent = '';
     }
@@ -1761,15 +1766,17 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
       setChip(el.ledV, '—', '');
     } else {
       setChip(el.knobV, sh.mv === null ? 'No reading' : (sh.pct === null ? '--' : sh.pct + ' %') + ' · ' + sh.mv + ' mV' + (sh.lcd === null ? '' : ' · screen ' + sh.lcd), sk === null ? 'note' : sk);
-      setChip(el.knobOnV, sh.on ? 'On' : 'Off', sk === null ? (sh.on ? 'ok' : '') : sk);
+      setChip(el.knobOnV, sh.on ? 'On' : 'Off · manual override', sk === null ? (sh.on ? 'ok' : '') : sk);
       const scale = sh.scale === null ? '' : ' · ' + sh.scale.toFixed(1) + ' %';
-      setChip(el.ledV, sh.mode === 'demo' ? 'Demo: ' + (sh.step || '?') + scale : 'Off', sk === null ? (sh.mode === 'demo' ? 'warn' : '') : sk);
+      const modeText = { demo: 'Bench test: ' + (sh.step || '?'), show: 'Demo: ' + (sh.step || '?'), live: 'Live', off: 'Off' };
+      setChip(el.ledV, modeText[sh.mode] + (sh.mode === 'off' ? '' : scale), sk === null ? (sh.mode === 'demo' || sh.mode === 'show' ? 'warn' : sh.mode === 'live' ? 'ok' : '') : sk);
     }
     const busy = !!st.inflight;
     el.knobBtn.disabled = !on || !sh.known || busy;
-    el.knobBtn.textContent = sh.on ? 'Use the slider' : 'Use knob';
+    el.knobBtn.textContent = sh.on ? 'Manual override' : 'Back to knob';
     el.ledDemo.disabled = !on || !sh.known || busy || sh.mode === 'demo';
-    el.ledOff.disabled = !on || !sh.known || busy || sh.mode !== 'demo';
+    el.ledLive.disabled = !on || !sh.known || busy || sh.mode === 'live';
+    el.ledOff.disabled = !on || !sh.known || busy || sh.mode === 'off';
 
     el.retry.hidden = st.conn !== 'offline';
     el.age.textContent = ageText();

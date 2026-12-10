@@ -8,14 +8,18 @@
 #include "raijin_model.h"
 
 namespace lilygo {
+// The Raijin slot (slug "raijin") shows Alcy2, the anime gauge, in place of Alcy1 on the LCD.
 enum class Page { Overview, Gear, Raijin, Tach };
 enum class Source { Gateway, Usb, Demo };
-enum class Leds { Off, Demo };
+// v0.5.22: Live drives the strip from the car data with the saved LED settings (the start mode), Show runs
+// the function demo. Demo is the v0.5.4 bench test (shiftlight::demo); its name stays "demo" for older pages.
+enum class Leds { Off, Demo, Live, Show };
 struct Controls {
-  Page page = Page::Tach;   // v0.5.0: the tach is the start page
+  Page page = Page::Raijin;     // v0.5.22: Alcy2 is the default startup page
   uint8_t brightness = 12;
-  bool knob = false;        // v0.5.4: the GPIO1 knob sets screen and LED brightness (off: the phone slider does)
-  Leds leds = Leds::Off;    // v0.5.4: shift light bench strip, off or looping demo
+  bool knob = true;         // v0.5.4: the GPIO1 knob sets screen and LED brightness (off: the phone slider does);
+                            // Knob is on by default; the phone slider is a saved manual override
+  Leds leds = Leds::Live;   // v0.5.4: shift light bench strip, off or looping demo; v0.5.22: live by default
 };
 // v0.5.4 shift light bench readings, measured by the display loop.
 struct Shift {
@@ -33,6 +37,12 @@ struct Status {
   Shift shift;
 };
 
+// v0.5.22: the knob position the phone slider stands for while it overrides the knob (1 = LEDs off, 16 = full).
+inline float sliderX(uint8_t brightness) {
+  const unsigned b = brightness < 1 ? 1u : brightness > 16 ? 16u : brightness;
+  return float(b - 1) / 15.f;
+}
+
 inline const char* sourceName(Source source) {
   switch (source) {
     case Source::Usb: return "usb";
@@ -41,12 +51,27 @@ inline const char* sourceName(Source source) {
   }
 }
 
+// v0.5.22 cruise stalk: up steps back, down steps on, in the order Overview, Gear, Raijin (Alcy2), Tach, wrapping.
+inline Page stepPage(Page page, int step) {
+  const int n = 4, i = (int(page) + (step % n) + n) % n;
+  return Page(i);
+}
+
 inline const char* pageName(Page page) {
   switch (page) {
     case Page::Gear: return "gear";
     case Page::Raijin: return "raijin";
     case Page::Tach: return "tach";
     default: return "overview";
+  }
+}
+
+inline const char* ledsName(Leds leds) {
+  switch (leds) {
+    case Leds::Demo: return "demo";
+    case Leds::Live: return "live";
+    case Leds::Show: return "show";
+    default: return "off";
   }
 }
 
@@ -99,7 +124,7 @@ inline void stateJson(const Status& state, char (&json)[kStateJsonSize]) {
       integerOrNull(v.kpa,brake), v.clutch<0?"null":v.clutch?"true":"false",
       integerOrNull(v.oil,oil),integerOrNull(v.cool,coolant),litres,fuelAge,
       state.controls.knob?"true":"false",knobMv,knobPct,knobLcd,
-      state.controls.leds==Leds::Demo?"demo":"off",state.shift.step,double(state.shift.led*100.f));
+      ledsName(state.controls.leds),state.shift.step,double(state.shift.led*100.f));
 }
 
 // Batch rows for Wi-Fi without allocating a whole JSON response on the ESP.
@@ -230,13 +255,18 @@ inline bool setControl(Controls& controls, const char* body) {
     if (*digits >= '0' && *digits <= '9') level = level * 10 + unsigned(*digits++ - '0');
     if (*digits || level > 16) return false;
     controls.brightness = uint8_t(level);
+    controls.knob = false;   // v0.5.22: moving the slider overrides the knob until knob=on
     return true;
   } else if (!std::strcmp(body, "knob=on") || !std::strcmp(body, "knob=off")) {
     controls.knob = body[6] == 'n';
     return true;
-  } else if (!std::strcmp(body, "leds=demo") || !std::strcmp(body, "leds=off")) {
-    controls.leds = body[5] == 'd' ? Leds::Demo : Leds::Off;
-    return true;
+  } else if (!std::strncmp(body, "leds=", 5)) {
+    for (Leds leds : {Leds::Off, Leds::Demo, Leds::Live, Leds::Show}) {
+      if (!std::strcmp(body + 5, ledsName(leds))) {
+        controls.leds = leds;
+        return true;
+      }
+    }
   }
   return false;
 }

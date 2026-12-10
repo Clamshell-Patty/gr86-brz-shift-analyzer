@@ -9,11 +9,11 @@
 <meta name="format-detection" content="telephone=no,address=no,email=no">
 <title>ZD8 Phone Cluster</title>
 <!--
-  Landscape phone cluster for the LILYGO phone page.
+  Landscape phone cluster, prototype for the LILYGO phone page.
   Target: Huawei P20 lite, 2280 x 1080 at 3x = 760 x 360 CSS px. Square corners; the notch is ignored.
 
   Controls (taps only, no swipes; landscape is the primary layout):
-    tap the left third    next page (Overview, Tach, Alcy1, Readings, then Overview again)
+    tap the left third    next page (Overview, Tach, Alcy1, Readings, Logger, then Overview again)
     tap the right third   menu: Return, Full screen, HUD mirror, sharpness, debug and the display settings
     the middle third      does nothing on Overview; on framed pages it reaches the page (Readings scrolls there)
     keys: Right/Left arrows page, M menu, Esc close, F full screen, D debug
@@ -25,6 +25,10 @@
   Alcy1, Readings and the menu's display settings frame /remote?view=game|readings|settings, the
   remote page without its tab bar. A framed page loads only while it is shown, and the Overview
   polling pauses while another page or the menu is open. /remote is still the full tabbed remote;
+  Logger: the Start/Stop button sits in the middle third. A recording takes every gateway packet
+  from /logws and keeps going while pages change or the menu is open; it stops only on Stop. It is kept in
+  this phone's IndexedDB as it goes (every 2 s or 512 KB), resumes after a page reload, and is saved as a
+  .ZD8 file (the SD recorder format: ZD8REC header, START, H, P rows, STOP) for the PC replay tools.
   its Overview tab frames this page with ?embed=1 (Overview only, menu without display settings).
   Speed rules: the rpm gauge is one canvas. Its static parts and the filled bar are
   pre-drawn once per size or redline; a frame is two image copies plus the shift
@@ -124,6 +128,22 @@ body{font:14px/1.2 var(--cond);-webkit-font-smoothing:antialiased;touch-action:n
 .btn.ret{border-color:var(--yel);color:var(--yel)}
 .note{font:500 11px/1.35 var(--cond);color:var(--dim);letter-spacing:.04em}
 
+/* ---------- Logger ---------- */
+.lg{position:absolute;left:33.34%;right:33.34%;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:10px;padding:8px;text-align:center}
+.lg h2{font:700 13px/1 var(--cond);letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+#logBtn{width:min(150px,90%);aspect-ratio:1;border-radius:50%;border:3px solid var(--red);background:#000;color:var(--red);
+  font:700 20px/1 var(--cond);letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
+#logBtn.on{background:var(--red);color:#000}
+#logBtn:disabled{border-color:var(--grid);color:var(--dim)}
+.lgs{font:600 12px/1.45 ui-monospace,Consolas,monospace;color:var(--ink);white-space:pre;text-align:left}
+.lgs .warn{color:var(--yel)}
+.lgb{display:flex;gap:6px;width:100%}
+.lgb .btn{padding:9px 4px;font-size:11px}
+#rec{position:fixed;left:50%;top:4px;transform:translateX(-50%);z-index:8;padding:3px 8px;background:rgba(0,0,0,.8);
+  border:1px solid var(--red);font:700 11px/1 var(--cond);letter-spacing:.12em;color:var(--red);pointer-events:none;white-space:nowrap}
+#rec.warn{border-color:var(--yel);color:var(--yel)}
+
 /* ---------- Debug overlay ---------- */
 #dbg{position:fixed;left:4px;top:4px;z-index:7;padding:4px 6px;background:rgba(0,0,0,.75);
   font:600 10px/1.35 ui-monospace,Consolas,monospace;color:var(--grn);white-space:pre;pointer-events:none}
@@ -149,6 +169,14 @@ body{font:14px/1.2 var(--cond);-webkit-font-smoothing:antialiased;touch-action:n
 <section class="page" id="pTach" data-src="/tach?phone=1" aria-label="Tach" hidden><div class="ph"><h2>Tach</h2>Shown when the display serves this page.</div></section>
 <section class="page" id="pAlcy1" data-src="/remote?view=game" aria-label="Alcy1" hidden><div class="ph"><h2>Alcy1</h2>Shown when the display serves this page.</div></section>
 <section class="page" id="pReadings" data-src="/remote?view=readings" aria-label="Readings" hidden><div class="ph"><h2>Readings</h2>Shown when the display serves this page.</div></section>
+<section class="page" id="pLogger" aria-label="Logger" hidden>
+  <div class="lg">
+    <h2>Data logger</h2>
+    <button id="logBtn" type="button">Start</button>
+    <div class="lgs" id="logStat">Idle</div>
+    <div class="lgb" id="logLast" hidden><button class="btn" id="logSave" type="button">Save again</button><button class="btn" id="logDel" type="button">Delete</button></div>
+  </div>
+</section>
 
 <div class="zone" id="zl" aria-label="Next page" role="button"></div>
 <div class="zone" id="zr" aria-label="Menu" role="button"></div>
@@ -166,6 +194,7 @@ body{font:14px/1.2 var(--cond);-webkit-font-smoothing:antialiased;touch-action:n
   <div class="mset" id="mset"><p class="note" id="msetNote">Display settings (LCD page, brightness, shift light test) appear here when the display serves this page.</p></div>
 </div>
 
+<div id="rec" hidden></div>
 <div id="dbg" hidden></div>
 <span class="v" id="probe" aria-hidden="true"></span>
 
@@ -193,11 +222,11 @@ const PUSH_RETRY_MS = 3000;
 const PUSH_PING_MS = 1000;
 const q0 = new URLSearchParams(location.search);
 const EMBED = q0.get('embed') === '1';   // framed by the remote's Overview tab
-const PAGES = EMBED ? ['pOverview'] : ['pOverview', 'pTach', 'pAlcy1', 'pReadings'];
+const PAGES = EMBED ? ['pOverview'] : ['pOverview', 'pTach', 'pAlcy1', 'pReadings', 'pLogger'];
 
 const q = q0;
-const NAMES = { pOverview: 'Overview', pTach: 'Tach', pAlcy1: 'Alcy1', pReadings: 'Readings' };
-const SRC = q.get('src') || (/^https?:$/.test(location.protocol) && location.hostname !== 'claude.ai' ? 'api' : 'demo');
+const NAMES = { pOverview: 'Overview', pTach: 'Tach', pAlcy1: 'Alcy1', pReadings: 'Readings', pLogger: 'Logger' };
+const SRC = q.get('src') || (/^https?:$/.test(location.protocol) ? 'api' : 'demo');
 const PUSH_ON = SRC === 'api' && 'WebSocket' in window && !q.has('poll');
 
 // ---------- Settings (remembered on this phone) ----------
@@ -679,6 +708,161 @@ setInterval(() => {
     'src ' + SRC + '  canvas ' + canvas.width + 'x' + canvas.height + '  view ' + innerWidth + 'x' + innerHeight;
   dbg.frames = 0; dbg.drawMs = 0; dbg.drawMax = 0; dbg.samples = 0; dbg.t0 = now;
 }, 500);
+
+// ---------- Data logger ----------
+// /logws sends binary messages: "Z8L1", five u32 counters (radio queue drops, sequence gaps, bad packets,
+// logger ring drops, boot id), then records of u32 receive ms, u16 length and the Z8C1 packet. Each packet
+// becomes a "P,<us>,<hex>" row on the display's receive clock; a display restart continues the clock
+// (rebase) so rows stay in order. Chunks go to IndexedDB; one recording is kept until the next Start.
+const LOG_DB = 'zd8log', LOG_KEY = 'zd8logMeta', LOG_FLUSH_BYTES = 512 * 1024, LOG_FLUSH_MS = 2000;
+const HEX = []; for (let i = 0; i < 256; i++) HEX.push((i < 16 ? '0' : '') + i.toString(16));
+const LG = { on: false, ws: null, m: null, buf: [], bufBytes: 0, flushAt: 0, chain: Promise.resolve(), last: 0, err: '' };
+let logDb = null;
+function logOpen() {
+  if (logDb) return Promise.resolve(logDb);
+  return new Promise((ok, no) => {
+    const r = indexedDB.open(LOG_DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('chunks');
+    r.onsuccess = () => { logDb = r.result; ok(logDb); };
+    r.onerror = () => no(r.error);
+  });
+}
+function logTx(mode, fn) {
+  return logOpen().then((db) => new Promise((ok, no) => {
+    const tx = db.transaction('chunks', mode), st = tx.objectStore('chunks'), out = fn(st);
+    tx.oncomplete = () => ok(out && out.result !== undefined ? out.result : out);
+    tx.onerror = () => no(tx.error); tx.onabort = () => no(tx.error);
+  }));
+}
+const chunkKey = (id, n) => id + ':' + String(n).padStart(6, '0');
+function metaSave() { try { localStorage.setItem(LOG_KEY, JSON.stringify(LG.m)); } catch (_) {} }
+function metaLoad() { try { return JSON.parse(localStorage.getItem(LOG_KEY) || 'null'); } catch (_) { return null; } }
+function stamp(d) { const z = (x) => String(x).padStart(2, '0'); return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()); }
+function out(text) { LG.buf.push(text); LG.bufBytes += text.length; }
+function flush() {
+  if (!LG.m || !LG.bufBytes) return LG.chain;
+  const blob = new Blob(LG.buf), n = LG.m.chunks++, id = LG.m.id;
+  LG.m.bytes += LG.bufBytes; LG.buf = []; LG.bufBytes = 0; LG.flushAt = performance.now();
+  const meta = JSON.parse(JSON.stringify(LG.m));
+  LG.chain = LG.chain.then(() => logTx('readwrite', (st) => st.put(blob, chunkKey(id, n))))
+    .then(() => { try { localStorage.setItem(LOG_KEY, JSON.stringify(meta)); } catch (_) {} })
+    .catch((e) => { LG.err = 'storage: ' + (e && e.name || e); });
+  return LG.chain;
+}
+// Board counters restart with the display; off carries the totals from before each restart.
+function counters(c, off) { return [0, 1, 2].map((i) => ((off ? off[i] : 0) + c[i]) >>> 0).join(','); }
+function message(buf) {
+  const m = LG.m; if (!m || !LG.on) return;
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  if (buf.byteLength < 24 || u8[0] !== 0x5a || u8[1] !== 0x38 || u8[2] !== 0x4c || u8[3] !== 0x31) return;
+  const c = [dv.getUint32(4, true), dv.getUint32(8, true), dv.getUint32(12, true), dv.getUint32(16, true)], boot = dv.getUint32(20, true);
+  LG.last = performance.now(); m.msgs++;
+  if (m.boot !== null && boot !== m.boot) { m.restarts++; m.rebase = true; for (let i = 0; i < 3; i++) m.off[i] += m.c[i]; m.ringOff += (m.c[3] - m.ring0) >>> 0; m.ring0 = c[3]; }
+  m.boot = boot; m.c = c;
+  for (let at = 24; at + 6 <= buf.byteLength;) {
+    const rx = dv.getUint32(at, true), len = dv.getUint16(at + 4, true), p = at + 6;
+    if (p + len > buf.byteLength || len < 68) break;
+    at = p + len;
+    let us = m.base + rx * 1000;
+    if (m.rebase || us < m.lastUs) { m.base = m.lastUs + 1000 - rx * 1000; us = m.lastUs + 1000; m.rebase = false; }
+    if (!m.started) {
+      out('START,' + us + ',vehicle,0,0,0,0,0\n');
+      out('H,' + us + ',' + counters(c) + ',0,0,0,0\n');
+      m.started = true; m.ring0 = c[3];
+    }
+    const h = new Array(len); for (let i = 0; i < len; i++) h[i] = HEX[u8[p + i]];
+    out('P,' + us + ',' + h.join('') + '\n');
+    m.lastUs = us; m.packets++; m.frames += u8[p + 6];
+    const sess = Array.prototype.map.call(u8.subarray(p + 8, p + 16), (b) => HEX[b]).join(''), seq = dv.getUint32(p + 16, true);
+    if (m.sess === sess && m.seq !== null) {
+      const d = (seq - m.seq) >>> 0;              // wrap-safe step; 0 is a repeat, a huge one went backwards
+      if (d > 1 && d < 0x80000000) m.gaps += d - 1;
+    }
+    m.sess = sess; m.seq = seq;
+  }
+  if (LG.bufBytes >= LOG_FLUSH_BYTES || performance.now() - LG.flushAt >= LOG_FLUSH_MS) flush();
+}
+function logConnect() {
+  if (!LG.on || LG.ws) return;
+  let s;
+  try { s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/logws'); }
+  catch (_) { setTimeout(logConnect, 1000); return; }
+  s.binaryType = 'arraybuffer'; LG.ws = s;
+  let ping = 0;
+  const down = () => { if (LG.ws !== s) return; LG.ws = null; clearInterval(ping); try { s.close(); } catch (_) {} if (LG.on) setTimeout(logConnect, 1000); };
+  s.onopen = () => { try { s.send('l'); } catch (_) {} ping = setInterval(() => { try { s.send('l'); } catch (_) {} }, 1000); };
+  s.onmessage = (e) => { if (e.data instanceof ArrayBuffer) message(e.data); };
+  s.onclose = down; s.onerror = down;
+}
+function logStart(resume) {
+  if (!resume) {
+    const old = metaLoad();
+    const clear = old ? logTx('readwrite', (st) => st.delete(IDBKeyRange.bound(old.id + ':', old.id + ':~'))) : Promise.resolve();
+    const now = new Date();
+    LG.m = { id: 'r' + Date.now(), name: 'zd8-log-' + stamp(now) + '.ZD8', startedAt: now.getTime(), active: true,
+      chunks: 0, bytes: 0, packets: 0, frames: 0, gaps: 0, msgs: 0, restarts: 0, base: 0, lastUs: 0, boot: null,
+      started: false, rebase: false, ring0: 0, ringOff: 0, off: [0, 0, 0], c: [0, 0, 0, 0], sess: null, seq: null, saved: false };
+    LG.chain = clear.catch(() => {});
+    LG.buf = []; LG.bufBytes = 0;
+    out('ZD8REC,1,lilygo-0.5.18\n');
+  } else { LG.m.active = true; LG.m.rebase = true; LG.m.seq = null; }   // a reload can lose up to one flush: clock and gaps restart
+  LG.on = true; LG.flushAt = performance.now(); LG.err = '';
+  metaSave(); flush(); logConnect(); logPaint();
+}
+function assemble(m) {
+  return logTx('readonly', (st) => st.getAll(IDBKeyRange.bound(m.id + ':', m.id + ':~'))).then((parts) => new Blob(parts, { type: 'text/plain' }));
+}
+function download(m) {
+  return assemble(m).then((blob) => {
+    const a = document.createElement('a'), url = URL.createObjectURL(blob);
+    a.href = url; a.download = m.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    m.saved = true; m.size = blob.size; LG.m = m; metaSave(); logPaint();
+  }).catch((e) => { LG.err = 'save: ' + (e && e.name || e); logPaint(); });
+}
+function logStop() {
+  const m = LG.m; if (!m || !LG.on) return;
+  LG.on = false;
+  if (LG.ws) { try { LG.ws.close(); } catch (_) {} LG.ws = null; }
+  const c = m.c;
+  if (m.started) out('STOP,' + (m.lastUs + 1) + ',' + counters(c, m.off) + ',' + ((m.ringOff + c[3] - m.ring0) >>> 0) + ',0,0,0\n');
+  m.active = false; m.stoppedAt = Date.now();
+  flush().then(() => download(m));
+  logPaint();
+}
+function mb(x) { return (x / 1048576).toFixed(1) + ' MB'; }
+function clock(ms) { const s = Math.floor(ms / 1000), z = (x) => String(x).padStart(2, '0'); return Math.floor(s / 3600) + ':' + z(Math.floor(s / 60) % 60) + ':' + z(s % 60); }
+function logPaint() {
+  const m = LG.m, btn = $('logBtn'), live = LG.on && performance.now() - LG.last < 2500;
+  if (SRC !== 'api') { btn.disabled = true; setText($('logStat'), 'Works when the display serves this page.'); return; }
+  setText(btn, LG.on ? 'Stop' : 'Start'); setCls(btn, 'on', LG.on);
+  const rec = $('rec');
+  rec.hidden = !LG.on;
+  if (LG.on && m) { setText(rec, '\u25cf REC ' + clock(Date.now() - m.startedAt) + ' ' + mb(m.bytes + LG.bufBytes) + (live ? '' : '  NO DATA')); setCls(rec, 'warn', !live); }
+  $('logLast').hidden = LG.on || !m || m.active;
+  if (!m) { setText($('logStat'), 'Idle. Start records every gateway packet\nuntil you press Stop.'); return; }
+  const lines = [
+    (LG.on ? (live ? 'Recording' : 'Recording - waiting for data') : m.saved ? 'Saved ' + m.name : 'Stopped'),
+    'time    ' + clock((LG.on ? Date.now() : m.stoppedAt || m.startedAt) - m.startedAt),
+    'size    ' + mb(m.bytes + LG.bufBytes),
+    'packets ' + m.packets + '  frames ' + m.frames,
+    'gaps    ' + m.gaps + '  board drops ' + ((m.ringOff + m.c[3] - m.ring0) >>> 0),
+    'display restarts ' + m.restarts];
+  if (LG.err) lines.push(LG.err);
+  setText($('logStat'), lines.join('\n'));
+}
+$('logBtn').addEventListener('click', () => { if (LG.on) logStop(); else logStart(false); });
+$('logSave').addEventListener('click', () => { if (LG.m) download(LG.m); });
+$('logDel').addEventListener('click', () => {
+  const m = LG.m; if (!m) return;
+  logTx('readwrite', (st) => st.delete(IDBKeyRange.bound(m.id + ':', m.id + ':~'))).catch(() => {});
+  LG.m = null; try { localStorage.removeItem(LOG_KEY); } catch (_) {} logPaint();
+});
+setInterval(logPaint, 1000);
+if (SRC === 'api' && !EMBED) {
+  const old = metaLoad();
+  if (old) { LG.m = old; if (old.active) logStart(true); }   // a reload during a recording carries on
+}
 
 // ---------- Start ----------
 fsLabel();

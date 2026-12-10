@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>LED settings</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<!--
+  LILYGO phone LED settings for the shift light strip, up to 20 APA102 LEDs, served at /leds.
+  The board keeps the settings and four presets in its settings flash (GET and POST /api/leds); the strip
+  mode goes through /api/control (leds=live|off|demo). Demo and Test send the settings to try (op=try)
+  without saving them. The preview draws the same frames as firmware/lilygo_display/ZD8_LILYGO_Display/led_settings.h.
+  Opened as a file it runs as a standalone preview.
+-->
+<style>
+:root{
+  --bg:#000;--panel:#0E1012;--line:#26292B;--ink:#fff;--dim:#8B8F96;--yel:#FFD500;--grn:#3DDC84;--red:#E0323C;--ice:#7FD4FF;
+  --cond:"Avenir Next Condensed","Arial Narrow","Roboto Condensed",Roboto,system-ui,sans-serif;
+  --num:"DIN Alternate","DIN Condensed","SF Pro Display",Roboto,-apple-system,"Helvetica Neue",system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.35 Roboto,-apple-system,system-ui,sans-serif}
+body{padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+button,input,select{font:inherit;color:inherit}
+h1{font:700 18px var(--cond);letter-spacing:.06em;text-transform:uppercase;margin:0}
+h2{font:700 13px var(--cond);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin:0}
+.top{display:flex;align-items:center;gap:10px;padding:10px 0}
+.top .preset{color:var(--dim);font-size:12px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--yel);margin-left:6px;vertical-align:middle}
+.btn{background:#1A1D20;border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+.btn:active{background:#262A2E}
+.btn.primary{background:var(--ink);color:#000;border-color:var(--ink);font-weight:700}
+.btn.small{padding:5px 9px;font-size:12px}
+.btn[disabled]{opacity:.35}
+/* layout: one column in portrait, preview left and settings right in landscape */
+.app{display:grid;gap:12px}
+@media (orientation:landscape) and (min-width:640px){
+  .app{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  .preview{position:sticky;top:8px}
+}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.preview{display:grid;gap:10px}
+/* the strip */
+.strip{display:grid;gap:3px;padding:10px 6px 4px;background:#050607;border-radius:10px;border:1px solid var(--line)}
+.led{aspect-ratio:1;border-radius:50%;border:1px solid #2A2D30;background:#111;cursor:pointer;position:relative;transition:background .05s}
+.led.sel{outline:2px solid var(--ice);outline-offset:2px}
+.tags{display:grid;gap:3px;padding:0 6px}
+.tag{font:700 9px var(--cond);text-align:center;color:var(--dim);letter-spacing:.04em}
+.tag.shift{color:#C9CDD2}
+.hint{color:var(--dim);font-size:12px}
+.sim{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center}
+.sim label{color:var(--dim);font-size:12px}
+.sim output{font:700 15px var(--num);min-width:64px;text-align:right}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.toggle.on{background:var(--ink);color:#000;border-color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--ink)}
+/* edit bar for selected LEDs */
+.editbar{display:grid;gap:8px;border:1px solid var(--ice);border-radius:10px;padding:10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#15181B;border-radius:999px;padding:6px 10px;font-size:12px;cursor:pointer}
+.chip.on{border-color:var(--ink);background:#262A2E}
+.sw{width:30px;height:30px;border-radius:50%;border:2px solid #000;outline:1px solid var(--line);cursor:pointer;padding:0}
+.sw.on{outline:2px solid var(--ink)}
+input[type=color]{width:34px;height:34px;border:0;padding:0;background:none;cursor:pointer}
+/* settings sections */
+details{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+details+details{margin-top:10px}
+summary{list-style:none;padding:13px 12px;display:flex;align-items:center;justify-content:space-between;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--dim);font-size:18px}
+details[open] summary::after{content:"\2013"}
+summary small{color:var(--dim);font-size:12px;margin-left:8px;text-transform:none;letter-spacing:0;font-family:Roboto,system-ui,sans-serif;font-weight:400}
+.body{padding:0 12px 14px;display:grid;gap:14px}
+.field{display:grid;gap:6px}
+.field>span{color:var(--dim);font-size:12px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{flex:1;background:#15181B;border:0;border-right:1px solid var(--line);padding:8px 4px;font-size:12px;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--ink);color:#000;font-weight:700}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.num{display:flex;align-items:center;gap:6px;background:#15181B;border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.num input{width:100%;background:none;border:0;font:700 16px var(--num);outline:none;min-width:0}
+.num em{font-style:normal;color:var(--dim);font-size:12px}
+.band{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px}
+.band [data-sw]{grid-column:1/-1}
+.band .count{display:flex;align-items:center;gap:4px}
+.band .count b{font:700 16px var(--num);min-width:22px;text-align:center}
+.ok{color:var(--grn)}.warn{color:var(--yel)}
+.fnrow{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px}
+canvas{width:100%;height:auto;background:#050607;border:1px solid var(--line);border-radius:8px}
+.slot{display:grid;grid-template-columns:1fr auto auto auto;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+.slot:last-child{border-bottom:0}
+.slot input{background:#15181B;border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-width:0}
+.slot .empty{color:var(--dim)}
+textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1px solid var(--line);border-radius:8px;font:11px ui-monospace,Consolas,monospace;padding:8px}
+.savebar{position:fixed;left:0;right:0;bottom:0;padding:10px max(12px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  background:linear-gradient(transparent,#000 30%);display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.savebar .state{flex:1;color:var(--dim);font-size:12px}
+.toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:var(--ink);color:#000;padding:8px 14px;border-radius:8px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+.sw.rainbow{background:conic-gradient(red,#ff0,lime,cyan,blue,#f0f,red)!important}
+.demo{display:flex;gap:8px;align-items:center;border:1px solid var(--yel);border-radius:10px;padding:8px 10px}
+.demo b{flex:1;font-size:13px}
+.demo small{color:var(--dim);display:block;font-weight:400}
+.steps{display:flex;flex-wrap:wrap;gap:4px 10px;font:12px var(--num);color:var(--dim)}
+.steps span b{color:var(--ink)}
+.boardrow{display:flex;gap:6px;align-items:center;padding:0 0 10px}
+.boardrow .hint{flex:1;min-width:0}
+</style>
+</head>
+<body>
+<div class="top">
+  <a class="btn small" href="/" style="text-decoration:none">Back</a>
+  <h1>LED settings</h1>
+  <div class="preset" id="presetName"></div>
+</div>
+<div class="boardrow">
+  <span class="hint" id="boardState"></span>
+  <button class="btn small toggle" id="stripLive">Live</button>
+  <button class="btn small toggle" id="stripOff">Off</button>
+</div>
+
+<div class="app">
+  <!-- live preview and LED editing -->
+  <section class="preview">
+    <div class="card" style="display:grid;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h2>Preview</h2>
+        <span class="hint" id="limitNote"></span>
+      </div>
+      <div class="strip" id="strip"></div>
+      <div class="tags" id="tags"></div>
+      <div class="hint" id="selHint"><b>Every LED dot above is a button.</b> Tap one to pick it, tap more to pick several, or pick one and tap <b>All shift</b>. Then choose what they do (Off, Shift, ABS, VSC, Turn L, Turn R) and, if you like, their own colour. Tap a picked dot again to drop it, and <b>Done</b> when finished. Changes show here at once; <b>Save to board</b> sends them to the strip.</div>
+      <div class="editbar" id="editbar" hidden>
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <b id="selCount"></b>
+          <div class="row">
+            <button class="btn small" id="selShift">All shift</button>
+            <button class="btn small" id="selNone">Done</button>
+          </div>
+        </div>
+        <div class="field"><span>Function</span><div class="chips" id="fnChips"></div></div>
+        <div class="field"><span>Own colour (overrides the function or band colour)</span>
+          <div class="chips" id="ovChips"></div></div>
+      </div>
+      <div class="demo" id="demoCap" hidden><b id="demoText"></b><button class="btn small" id="demoStop">Stop</button></div>
+      <div class="sim">
+        <label for="rpm">RPM</label><input id="rpm" type="range" min="0" max="8000" step="50" value="5800"><output id="rpmOut"></output>
+        <label for="oil">Oil</label><input id="oil" type="range" min="20" max="130" step="1" value="90"><output id="oilOut"></output>
+        <label for="knob">Knob</label><input id="knob" type="range" min="0" max="100" step="1" value="60"><output id="knobOut"></output>
+      </div>
+      <div class="row">
+        <button class="btn small" id="bench">Bench test</button>
+        <button class="btn small" id="demo">Demo</button>
+        <button class="btn small" id="sweep">Sweep</button>
+        <button class="btn small toggle" data-sig="turnL">◀ Turn</button>
+        <button class="btn small toggle" data-sig="abs">ABS</button>
+        <button class="btn small toggle" data-sig="vsc">VSC</button>
+        <button class="btn small toggle" data-sig="turnR">Turn ▶</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- settings -->
+  <section>
+    <details open id="secLayout">
+      <summary><h2>Strip <small id="sumLayout"></small></h2></summary>
+      <div class="body">
+        <div class="field"><span>Number of LEDs</span>
+          <div class="row" style="align-items:center">
+            <button class="btn" id="countDown">−</button>
+            <b id="countOut" style="font:700 20px var(--num);min-width:34px;text-align:center"></b>
+            <button class="btn" id="countUp">+</button>
+            <button class="btn small" id="autoLayout" style="margin-left:auto">Standard layout</button>
+          </div>
+          <span class="hint">Standard: turn signal at each edge, ABS and VSC inside them, one LED left dark on each side, the rest shift light. It is only a starting point: tap any LED dot in Preview to give it another job or switch it off.</span>
+        </div>
+        <div class="field"><span>Function colours, and constant or flashing while active</span>
+          <div id="fnColours" style="display:grid;gap:8px"></div>
+        </div>
+      </div>
+    </details>
+
+    <details id="secShift">
+      <summary><h2>Shift light <small id="sumShift"></small></h2></summary>
+      <div class="body">
+        <div class="field"><span>Fill direction</span>
+          <div class="seg" id="dirSeg"></div></div>
+        <div class="field"><span>LEDs per step</span>
+          <div class="seg" id="groupSeg"></div>
+          <span class="hint" id="groupHint"></span></div>
+        <div class="field"><span>Colour bands, in the order the LEDs light</span>
+          <div id="bands" style="display:grid;gap:8px"></div>
+          <div class="row" style="align-items:center">
+            <button class="btn small" id="addBand">Add band</button>
+            <span class="hint" id="bandTotal"></span>
+          </div></div>
+        <div class="field"><span>At the flash RPM the shift LEDs alternate between two colours</span>
+          <span class="hint">Colour 1</span><div class="chips" id="flashA"></div>
+          <span class="hint">Colour 2 (None = off, a plain blink)</span><div class="chips" id="flashB"></div>
+          <span class="hint">Rate</span><div class="seg" id="flashSeg"></div>
+        </div>
+      </div>
+    </details>
+
+    <details id="secRpm">
+      <summary><h2>RPM and oil <small id="sumRpm"></small></h2></summary>
+      <div class="body">
+        <div class="field"><span>Warm engine</span>
+          <div class="grid2">
+            <label class="num"><em>Flash at</em><input id="flash" type="number" step="50" inputmode="numeric"><em>rpm</em></label>
+            <label class="num"><em>Step every</em><input id="step" type="number" step="25" inputmode="numeric"><em>rpm</em></label>
+          </div>
+          <div class="steps" id="warmSteps"></div></div>
+        <div class="fnrow">
+          <div><b>Oil temperature target</b><div class="hint">Below the target the cold values apply, so the light flashes at a lower RPM while the oil warms up.</div></div>
+          <button class="btn toggle" id="oilGate"></button>
+        </div>
+        <div id="coldBlock" class="field">
+          <label class="num"><em>Target</em><input id="oilTarget" type="number" step="1" inputmode="numeric"><em>°C</em></label>
+          <span>Cold engine</span>
+          <div class="grid2">
+            <label class="num"><em>Flash at</em><input id="coldFlash" type="number" step="50" inputmode="numeric"><em>rpm</em></label>
+            <label class="num"><em>Step every</em><input id="coldStep" type="number" step="25" inputmode="numeric"><em>rpm</em></label>
+          </div>
+          <div class="steps" id="coldSteps"></div></div>
+        <span class="hint" id="rpmCheck"></span>
+      </div>
+    </details>
+
+    <details id="secBright">
+      <summary><h2>Brightness <small id="sumBright"></small></h2></summary>
+      <div class="body">
+        <div class="field"><span>LED brightness at full knob, relative to the screen</span>
+          <div class="sim" style="grid-template-columns:1fr auto">
+            <input id="ratio" type="range" min="5" max="100" step="1"><output id="ratioOut"></output>
+          </div></div>
+        <div class="field"><span>Knob response for the LEDs</span><div class="seg" id="curveSeg"></div>
+          <span class="hint">Gentle keeps the LEDs dim over most of the knob travel, for night driving. The screen always follows the knob in 16 steps.</span></div>
+        <canvas id="graph" width="600" height="230"></canvas>
+        <span class="hint">White: screen backlight. Yellow: LEDs. The marker is the knob in the preview.</span>
+      </div>
+    </details>
+
+    <details id="secPresets">
+      <summary><h2>Presets <small>4 slots</small></h2></summary>
+      <div class="body">
+        <div id="slots"></div>
+        <span class="hint">The presets and the saved settings live in the display's settings flash, so they survive a power cut. Test runs a preset's demo on the strip without loading it.</span>
+        <div class="field"><span>Settings as the board stores them</span><textarea id="json" readonly></textarea></div>
+      </div>
+    </details>
+  </section>
+</div>
+
+<div class="savebar">
+  <span class="state" id="saveState"></span>
+  <button class="btn" id="revert">Revert</button>
+  <button class="btn primary" id="save">Save to board</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+/* model:start. Pure: the same frames as firmware/lilygo_display/ZD8_LILYGO_Display/led_settings.h. */
+const MAX = 20;
+const RAINBOW = 'rainbow';
+function shiftIdx(c){ const a=[]; c.fn.forEach((f,i)=>{ if(f==='shift') a.push(i); }); return a; }
+// LED indices in the order they light, grouped into steps
+function steps(c){
+  const s = shiftIdx(c), g = c.shift.group, out = [];
+  if(c.shift.dir==='ltr' || c.shift.dir==='rtl'){
+    const order = c.shift.dir==='ltr' ? s : [...s].reverse();
+    for(let i=0;i<order.length;i+=g) out.push(order.slice(i,i+g));
+  } else {
+    const pairs = [];
+    for(let a=0,b=s.length-1;a<=b;a++,b--) pairs.push(a===b ? [s[a]] : [s[a],s[b]]);
+    if(c.shift.dir==='in') pairs.reverse();
+    const per = Math.max(1, g/2);
+    for(let i=0;i<pairs.length;i+=per) out.push(pairs.slice(i,i+per).flat());
+  }
+  return out;
+}
+// colour of each shift LED from the bands, counted in lighting order
+function bandColours(c){
+  const map = {}; let k = 0;
+  const bands = c.shift.bands.length ? c.shift.bands : [{n:MAX,c:'#FFFFFF'}];
+  steps(c).flat().forEach(i=>{
+    let acc = 0, col = bands[bands.length-1].c;
+    for(const b of bands){ acc += b.n; if(k < acc){ col = b.c; break; } }
+    map[i] = col; k++;
+  });
+  return map;
+}
+// the RPM where each step lights: the last step one interval below the flash RPM
+function stepRpms(c, cold){
+  const n = steps(c).length, flash = cold ? c.rpm.coldFlash : c.rpm.flash, step = cold ? c.rpm.coldStep : c.rpm.step;
+  return {flash, list: Array.from({length:n}, (_,k) => flash - (n - k) * step)};
+}
+function hex(h){ const f = n => { const k = (n + h/30) % 12, v = .5 - .5*Math.max(-1, Math.min(k-3, 9-k, 1)); return Math.round(255*v).toString(16).padStart(2,'0'); }; return '#'+f(0)+f(8)+f(4); }
+const resolve = (col, i, n, t) => col === RAINBOW ? hex((t*0.15 + i*360/Math.max(1,n)) % 360) : col;
+const FN_CH = {off:'0', shift:'S', abs:'A', vsc:'V', turnL:'L', turnR:'R'};
+const CH_FN = Object.fromEntries(Object.entries(FN_CH).map(([k,v]) => [v,k]));
+const coldAt = (c, oil) => c.rpm.oilGate && !(oil !== null && oil >= c.rpm.oilTarget);
+// Colours of all 20 LEDs ('#RRGGBB' or null) for rpm and oil (null: no reading), the active functions and t in ms.
+function ledFrame(c, rpm, oil, sig, t){
+  const col = Array(MAX).fill(null), st = steps(c);
+  if(rpm !== null && Number.isFinite(rpm) && st.length){
+    const cold = coldAt(c, oil), r = stepRpms(c, cold), bc = bandColours(c);
+    const atFlash = rpm >= r.flash, lit = r.list.filter(v => rpm >= v).length;
+    const phaseA = !c.shift.flashHz || Math.floor(t * c.shift.flashHz / 500) % 2 === 0;
+    st.forEach((group, si) => group.forEach(i => {
+      if(atFlash) col[i] = phaseA ? c.shift.flashA : c.shift.flashB;
+      else if(si < lit) col[i] = c.own[i] || bc[i];
+    }));
+  }
+  const on = k => { const hz10 = Math.round(c.modes[k] * 10); return !hz10 || Math.floor(t * hz10 / 5000) % 2 === 0; };
+  c.fn.forEach((fn,i) => {
+    const k = fn === 'turnL' || fn === 'turnR' ? 'turn' : fn;
+    const active = (fn === 'turnL' && sig.turnL) || (fn === 'turnR' && sig.turnR) || (fn === 'abs' && sig.abs) || (fn === 'vsc' && sig.vsc);
+    if(active) col[i] = on(k) ? (c.own[i] || c.colors[k]) : null;
+  });
+  return col.map((x,i) => x && i < c.count ? resolve(x, i, c.count, t).toUpperCase() : null);
+}
+// The function demo, part by part (same order, times and inputs as ledcfg::show).
+function demoScript(c){
+  const warm = stepRpms(c, false), parts = [];
+  const has = f => c.fn.includes(f);
+  if(has('turnL')) parts.push({name:'turn L', ms:2200, text:'Left turn signal', sig:{turnL:true}});
+  if(has('turnR')) parts.push({name:'turn R', ms:2200, text:'Right turn signal', sig:{turnR:true}});
+  if(has('abs'))   parts.push({name:'abs', ms:1600, text:'ABS active', sig:{abs:true}});
+  if(has('vsc'))   parts.push({name:'vsc', ms:1600, text:'VSC / traction active', sig:{vsc:true}});
+  if(has('shift')){
+    parts.push({name:'warm sweep', ms:4200, text:`Shift light, warm: steps from ${warm.list[0]} rpm`, sweep:[warm.list[0]-400, warm.flash], oil:c.rpm.oilTarget+20});
+    parts.push({name:'warm flash', ms:1800, text:`Flash at ${warm.flash} rpm`, rpm:warm.flash+100, oil:c.rpm.oilTarget+20});
+    if(c.rpm.oilGate){
+      const cold = stepRpms(c, true);
+      parts.push({name:'cold sweep', ms:4200, text:`Shift light, oil below ${c.rpm.oilTarget} °C: steps from ${cold.list[0]} rpm`, sweep:[cold.list[0]-400, cold.flash], oil:c.rpm.oilTarget-20});
+      parts.push({name:'cold flash', ms:1800, text:`Cold flash at ${cold.flash} rpm`, rpm:cold.flash+100, oil:c.rpm.oilTarget-20});
+    }
+  }
+  parts.push({name:'walk', ms:1400, text:'All LEDs, 1 to ' + c.count + ' in order', walk:true});
+  return parts;
+}
+// One demo frame, ms since the demo started; it loops like the board's.
+function showFrame(c, ms){
+  const parts = demoScript(c), total = parts.reduce((a,p) => a + p.ms, 0);
+  let t = Math.floor(ms) % total, k = 0;
+  while(t >= parts[k].ms){ t -= parts[k].ms; k++; }
+  const p = parts[k], sig = Object.assign({turnL:false, turnR:false, abs:false, vsc:false}, p.sig || {});
+  const oil = p.oil ?? c.rpm.oilTarget + 20;
+  const rpm = p.sweep ? p.sweep[0] + (p.sweep[1] - p.sweep[0]) * Math.min(1, t / (p.ms * 0.85)) : (p.rpm ?? 0);
+  let px = ledFrame(c, rpm, oil, sig, t);
+  if(p.walk){ const w = Math.floor(t / Math.floor(p.ms / c.count)); px = px.map((_,i) => i === w && i < c.count ? '#FFFFFF' : null); }
+  return {px, part:p, index:k};
+}
+// The text form the board stores (led_settings.h, ledcfg::encode and decode).
+const colText = c => !c ? '' : c === RAINBOW ? 'rb' : c.slice(1).toUpperCase();
+const colFrom = s => s === '' ? null : s === 'rb' ? RAINBOW : '#' + s.toUpperCase();
+const cleanName = s => String(s).replace(/[^A-Za-z0-9 -]/g, '').slice(0, 16).trim() || 'Preset';
+function toText(c){
+  return ['v=1', 'name=' + cleanName(c.name).replace(/ /g, '+'), 'n=' + c.count, 'fn=' + c.fn.slice(0, c.count).map(f => FN_CH[f]).join(''),
+    'own=' + c.own.slice(0, c.count).map(colText).join(','),
+    'turn=' + colText(c.colors.turn), 'abs=' + colText(c.colors.abs), 'vsc=' + colText(c.colors.vsc),
+    'hz=' + ['turn','abs','vsc'].map(k => Math.round(c.modes[k] * 10)).join(','),
+    'dir=' + c.shift.dir, 'group=' + c.shift.group, 'bands=' + c.shift.bands.map(b => b.n + ':' + colText(b.c)).join(','),
+    'fa=' + colText(c.shift.flashA), 'fb=' + colText(c.shift.flashB), 'fhz=' + c.shift.flashHz,
+    'rpm=' + c.rpm.flash + ',' + c.rpm.step, 'oil=' + (c.rpm.oilGate ? 1 : 0) + ',' + c.rpm.oilTarget,
+    'cold=' + c.rpm.coldFlash + ',' + c.rpm.coldStep, 'bright=' + c.bright.ratio + ',' + c.bright.curve].join('&');
+}
+function fromText(s){
+  if(!s) return null;
+  const m = {};
+  for(const kv of s.split('&')){ const i = kv.indexOf('='); if(i < 0) return null; m[kv.slice(0, i)] = kv.slice(i + 1); }
+  if(m.v !== '1' || !m.fn || m.own === undefined) return null;
+  const n = +m.n, own = m.own.split(',').map(colFrom), hz = m.hz.split(',').map(v => +v / 10);
+  while(own.length < MAX) own.push(null);
+  const rpm = m.rpm.split(',').map(Number), oil = m.oil.split(','), cold = m.cold.split(',').map(Number), br = m.bright.split(',');
+  return {
+    name: m.name.replace(/\+/g, ' '), count: n, fn: [...m.fn].map(ch => CH_FN[ch]), own,
+    colors: {turn: colFrom(m.turn), abs: colFrom(m.abs), vsc: colFrom(m.vsc)},
+    modes: {turn: hz[0], abs: hz[1], vsc: hz[2]},
+    shift: {dir: m.dir, group: +m.group, bands: m.bands ? m.bands.split(',').map(b => { const [k, c] = b.split(':'); return {n: +k, c: colFrom(c)}; }) : [],
+            flashA: colFrom(m.fa), flashB: colFrom(m.fb), flashHz: +m.fhz},
+    rpm: {flash: rpm[0], step: rpm[1], oilGate: oil[0] === '1', oilTarget: +oil[1], coldFlash: cold[0], coldStep: cold[1]},
+    bright: {ratio: +br[0], curve: br[1]},
+  };
+}
+/* model:end */
+
+const FN = {
+  off:   {label:'Off',    tag:'·'},
+  shift: {label:'Shift',  tag:'S'},
+  abs:   {label:'ABS',    tag:'ABS'},
+  vsc:   {label:'VSC',    tag:'VSC'},
+  turnL: {label:'Turn L', tag:'◀'},
+  turnR: {label:'Turn R', tag:'▶'},
+};
+const SWATCHES = ['#00FF00','#FFD500','#FFB000','#FF7A00','#E0323C','#A64DFF','#2E7BFF','#7FD4FF','#FFFFFF',RAINBOW];
+const DIRS = [['ltr','Left → right'],['rtl','Right → left'],['out','Outside in'],['in','Inside out']];
+const FLASH_HZ = [[0,'Steady'],[4,'4 Hz'],[8,'8 Hz'],[12,'12 Hz']];
+const FN_HZ = [[0,'Constant'],[1.5,'Flash 1.5 Hz'],[3,'3 Hz'],[6,'6 Hz']];
+const MODE_DEFAULT = {turn:1.5, abs:0, vsc:3};
+function standardLayout(n){
+  if(n < 8) return Array(n).fill('shift');
+  return ['turnL','abs','off', ...Array(n-6).fill('shift'), 'off','vsc','turnR'];
+}
+function defaults(){
+  return {
+    name:'Track', count:20, fn:standardLayout(20), own:Array(20).fill(null),
+    colors:{abs:'#2E7BFF', vsc:'#FFB000', turn:'#00FF00'},
+    modes:{...MODE_DEFAULT},
+    shift:{dir:'out', group:2, bands:[{n:6,c:'#00FF00'},{n:6,c:'#FFD500'},{n:2,c:'#E0323C'}], flashA:'#A64DFF', flashB:'#FFFFFF', flashHz:8},
+    rpm:{flash:7000, step:250, oilGate:true, oilTarget:80, coldFlash:4500, coldStep:150},
+    bright:{ratio:25, curve:'square'},
+  };
+}
+function ledScale(x){
+  const k = cfg.bright.ratio/100;
+  return cfg.bright.curve==='square' ? k*x*x : cfg.bright.curve==='linear' ? k*x : k*Math.pow(x,3);
+}
+const lcdFrac = x => (2 + Math.floor(14*x + .5)) / 16;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+/* ---------- board link: /api/leds holds the settings and presets, /api/control the strip mode ---------- */
+const BOARD = /^https?:$/.test(location.protocol);
+const board = {ok:false, storage:false, mode:null, step:null, busy:false};
+let cfg = defaults();
+let saved = toText(cfg);
+let presets = [null, null, null, null];
+let sel = new Set();
+const sim = {rpm:5800, oil:90, knob:.6, sig:{turnL:false,turnR:false,abs:false,vsc:false}, sweep:false, sweepT0:0, demo:null, bench:null};
+const MODE_TEXT = {live:'Live from the car', off:'Off', demo:'Bench test', show:'Demo'};
+
+function takeBoard(text){
+  const lines = text.split('\n');
+  const b = fromText(lines[0]);
+  if(!b) throw new Error('The display sent settings this page cannot read.');
+  presets = [1,2,3,4].map(i => fromText(lines[i] || ''));
+  board.storage = lines[5] === '1';
+  board.ok = true;
+  return b;
+}
+async function boardLoad(){
+  if(!BOARD){ renderBoard(); return; }
+  try{
+    const r = await fetch('/api/leds', {cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    cfg = takeBoard(await r.text()); saved = toText(cfg);
+    changed(true);
+  }catch(e){ board.ok = false; toast('Display not reached: ' + e.message); }
+  renderBoard();
+}
+async function post(url, body){
+  if(!BOARD || !board.ok){ toast('Not connected to the display'); return null; }
+  if(board.busy){ toast('The display is busy. Try again.'); return null; }
+  board.busy = true; renderBoard();
+  try{
+    const r = await fetch(url, {method:'POST', cache:'no-store', body,
+      headers:{'Content-Type':'application/x-www-form-urlencoded', 'X-ZD8-Remote':'1'}});
+    const text = await r.text();
+    if(!r.ok){ toast(text || ('HTTP ' + r.status)); return null; }
+    return text;
+  }catch(e){ toast('Display not reached'); return null; }
+  finally{ board.busy = false; renderBoard(); }
+}
+async function setMode(mode){
+  const text = await post('/api/control', 'leds=' + mode);
+  if(text === null) return false;
+  try{ const j = JSON.parse(text); if(j.leds) board.mode = j.leds.mode; }catch{}
+  renderBoard(); return true;
+}
+async function pollState(){
+  if(!BOARD) return;
+  try{
+    const r = await fetch('/api/state', {cache:'no-store'});
+    const j = await r.json();
+    if(j.leds){ board.mode = j.leds.mode; board.step = j.leds.step; }
+  }catch{}
+  renderBoard();
+}
+function renderBoard(){
+  const s = $('boardState');
+  if(!BOARD) s.textContent = 'Not on the display: preview only';
+  else if(!board.ok) s.textContent = 'Display not reached';
+  else s.textContent = 'Strip: ' + (MODE_TEXT[board.mode] || '…') + (board.mode === 'show' || board.mode === 'demo' ? ' (' + (board.step || '') + ')' : '') +
+    (board.storage ? '' : ' · settings flash not available');
+  $('stripLive').classList.toggle('on', board.mode === 'live');
+  $('stripOff').classList.toggle('on', board.mode === 'off');
+  for(const id of ['stripLive','stripOff','save']) $(id).disabled = !board.ok || board.busy || (id === 'save' && toText(cfg) === saved);
+}
+
+/* ---------- demos: the preview runs the same frames the board shows ---------- */
+function startDemo(c, label){
+  sim.bench = null; $('bench').classList.remove('on');
+  sim.sweep = false; $('sweep').classList.remove('on');
+  sim.demo = {cfg:c, t0:performance.now(), label};
+  sel.clear(); renderStrip(c); renderEditbar();
+  $('demoCap').hidden = false;
+}
+function stopDemo(){
+  const was = sim.demo || sim.bench;
+  sim.demo = null; sim.bench = null; $('bench').classList.remove('on'); $('demoCap').hidden = true;
+  if(was) renderAll();
+}
+async function runDemo(c, label){
+  startDemo(c, label);
+  if(BOARD && board.ok && await post('/api/leds', 'op=try&' + toText(c)) !== null) board.mode = 'show';
+}
+
+/* ---------- drawing the strip ---------- */
+function paint(px, n){
+  const leds = $('strip').children;
+  for(let i=0;i<n && i<leds.length;i++){
+    const col = px[i];
+    leds[i].style.background = col ? `radial-gradient(circle at 50% 45%, #fff 0 12%, ${col} 45%, ${col}55 100%)` : '#111';
+    leds[i].style.boxShadow = col ? `0 0 10px ${col}aa` : 'none';
+  }
+}
+function frame(t){
+  if(sim.bench){
+    const n = cfg.count, b = benchFrame(t - sim.bench.t0, n);
+    if($('strip').children.length !== n) renderStrip(cfg);
+    paint(b.px, n);
+    $('demoText').textContent = `Bench test (${n} LEDs, loops): ${BENCH_TEXT[b.step]}`;
+    requestAnimationFrame(frame); return;
+  }
+  const d = sim.demo, c = d ? d.cfg : cfg;
+  if($('strip').children.length !== c.count) renderStrip(c);
+  let px, rpm = sim.rpm, oil = sim.oil;
+  if(d){
+    const f = showFrame(c, t - d.t0);
+    px = f.px;
+    $('demoText').textContent = (d.label ? d.label + ': ' : '') + f.part.text + ' (loops)';
+  } else {
+    if(sim.sweep){
+      const r = stepRpms(c, coldAt(c, oil)), el = (t - sim.sweepT0) % 5000;
+      rpm = r.list[0] - 400 + (r.flash + 300 - r.list[0] + 400) * Math.min(1, el/4000);
+    }
+    px = ledFrame(c, rpm, oil, sim.sig, t);
+  }
+  paint(px, c.count);
+  const cold = coldAt(c, oil), r = stepRpms(c, cold);
+  $('rpmOut').textContent = d ? '—' : Math.round(rpm);
+  $('oilOut').textContent = Math.round(oil) + ' °C';
+  $('limitNote').textContent = (cold ? 'Cold: flash ' : 'Warm: flash ') + r.flash + ' rpm';
+  $('limitNote').className = 'hint' + (cold ? ' warn' : '');
+  requestAnimationFrame(frame);
+}
+
+/* ---------- bench test: the firmware's LED demo (shift_light.h, shiftlight::demo), same steps and timing ---------- */
+const BENCH = [['chase',3000],['red',1500],['green',1500],['blue',1500],['sweep',3000],['flash',1000],['rainbow',4000],['off',1000]];
+const BENCH_MS = BENCH.reduce((a,b) => a + b[1], 0);
+const BENCH_TEXT = {chase:'Chase: one white LED walks from the input end', red:'All red', green:'All green', blue:'All blue',
+  sweep:'Sweep: fills green, yellow, red', flash:'Flash red at 8 Hz', rainbow:'Moving rainbow', off:'All off'};
+const rgbHex = (r,g,b) => '#' + [r,g,b].map(v => v.toString(16).padStart(2,'0')).join('');
+function wheel(h){
+  h -= Math.floor(h); const s = h*6, i = Math.floor(s) % 6, f = s - Math.floor(s);
+  const up = Math.floor(255*f + .5), down = Math.floor(255*(1-f) + .5);
+  return [[255,up,0],[down,255,0],[0,255,up],[0,down,255],[up,0,255],[255,0,down]][i];
+}
+function zoneColour(i,n){ const at = (i+.5)/n; return at < .6 ? [0,255,0] : at < .8 ? [255,160,0] : [255,0,0]; }
+function benchFrame(ms, n){
+  let t = Math.floor(ms) % BENCH_MS, s = 0;
+  while(t >= BENCH[s][1]){ t -= BENCH[s][1]; s++; }
+  const step = BENCH[s][0], f = t / BENCH[s][1], px = [];
+  for(let i=0;i<n;i++){
+    let c = null;
+    if(step==='chase'){ if(i === Math.floor(f*n)) c = [255,255,255]; }
+    else if(step==='red') c = [255,0,0];
+    else if(step==='green') c = [0,255,0];
+    else if(step==='blue') c = [0,0,255];
+    else if(step==='sweep'){ if(i < f*n + .5) c = zoneColour(i,n); }
+    else if(step==='flash'){ if(Math.floor(t/63) % 2 === 0) c = [255,0,0]; }
+    else if(step==='rainbow') c = wheel(i/n + f*2);
+    px.push(c ? rgbHex(...c) : null);
+  }
+  return {step, px};
+}
+/* ---------- building the controls ---------- */
+function seg(el, items, value, onPick){
+  el.innerHTML = items.map(([v,l]) => `<button type="button" data-v="${v}" class="${String(v)===String(value)?'on':''}">${esc(l)}</button>`).join('');
+  el.onclick = e => { const b = e.target.closest('button'); if(b) onPick(b.dataset.v); };
+}
+function swatches(el, value, onPick, noneLabel){
+  el.innerHTML = (noneLabel ? `<button type="button" class="chip${value===null?' on':''}" data-c="">${noneLabel}</button>` : '') +
+    SWATCHES.map(c => `<button type="button" class="sw${c===value?' on':''}${c===RAINBOW?' rainbow':''}" style="background:${c===RAINBOW?'':c}" data-c="${c}" aria-label="${c===RAINBOW?'Rainbow':c}" title="${c===RAINBOW?'Rainbow':c}"></button>`).join('') +
+    `<input type="color" value="${value && value !== RAINBOW ? value : '#FFFFFF'}" aria-label="Any colour">`;
+  el.onclick = e => { const b = e.target.closest('button'); if(b) onPick(b.dataset.c || null); };
+  el.querySelector('input').oninput = e => onPick(e.target.value.toUpperCase());
+}
+const tagColour = c => c === RAINBOW ? '#FFD500' : c;
+
+function renderStrip(c = cfg){
+  const n = c.count, cols = `repeat(${n}, minmax(0,1fr))`;
+  $('strip').style.gridTemplateColumns = cols; $('tags').style.gridTemplateColumns = cols;
+  $('strip').innerHTML = c.fn.map((f,i) => `<div class="led${sel.has(i)?' sel':''}" data-i="${i}" role="button" aria-label="LED ${i+1}, ${FN[f].label}"></div>`).join('');
+  $('tags').innerHTML = c.fn.map((f,i) => `<div class="tag ${f}" ${c.own[i]?`style="color:${tagColour(c.own[i])}"`:''}>${FN[f].tag}</div>`).join('');
+}
+function renderEditbar(){
+  const on = sel.size > 0;
+  $('editbar').hidden = !on; $('selHint').hidden = on;
+  if(!on) return;
+  $('selCount').textContent = sel.size === 1 ? `LED ${[...sel][0]+1}` : `${sel.size} LEDs selected`;
+  const fns = new Set([...sel].map(i => cfg.fn[i]));
+  $('fnChips').innerHTML = Object.entries(FN).map(([k,v]) => `<button type="button" class="chip${fns.size===1&&fns.has(k)?' on':''}" data-f="${k}">${v.label}</button>`).join('');
+  $('fnChips').onclick = e => { const b = e.target.closest('button'); if(!b) return; sel.forEach(i => cfg.fn[i] = b.dataset.f); changed(); };
+  const owns = new Set([...sel].map(i => cfg.own[i]));
+  swatches($('ovChips'), owns.size===1 ? [...owns][0] : undefined, c => { sel.forEach(i => cfg.own[i] = c); changed(); }, 'None');
+}
+function renderLayout(){
+  $('countOut').textContent = cfg.count;
+  $('countDown').disabled = cfg.count <= 1; $('countUp').disabled = cfg.count >= MAX;
+  $('sumLayout').textContent = `${cfg.count} LEDs, ${shiftIdx(cfg).length} shift`;
+  const rows = [['turn','Turn signals'],['abs','ABS'],['vsc','VSC / traction']];
+  $('fnColours').innerHTML = rows.map(([k,l]) => `<div class="field"><span>${l}</span><div class="chips" data-k="${k}"></div><div class="seg" data-m="${k}"></div></div>`).join('');
+  $('fnColours').querySelectorAll('.chips').forEach(el => swatches(el, cfg.colors[el.dataset.k], c => { cfg.colors[el.dataset.k] = c; changed(); }));
+  $('fnColours').querySelectorAll('[data-m]').forEach(el => seg(el, FN_HZ, cfg.modes[el.dataset.m], v => { cfg.modes[el.dataset.m] = +v; changed(); }));
+}
+function renderShift(){
+  const s = cfg.shift, sym = s.dir==='out' || s.dir==='in';
+  seg($('dirSeg'), DIRS, s.dir, v => { s.dir = v; if((v==='out'||v==='in') && s.group % 2) s.group = 2; changed(); });
+  const groups = sym ? [[2,'2 (a pair)'],[4,'4'],[6,'6']] : [[1,'1'],[2,'2'],[3,'3'],[4,'4']];
+  seg($('groupSeg'), groups, s.group, v => { s.group = +v; changed(); });
+  $('groupHint').textContent = `${steps(cfg).length} steps before the flash.` + (sym && shiftIdx(cfg).length % 2 ? ' The middle LED lights on its own.' : '');
+  $('bands').innerHTML = s.bands.map((b,i) => `<div class="band" data-i="${i}">
+      <span class="count"><button class="btn small" data-a="-">−</button><b>${b.n}</b><button class="btn small" data-a="+">+</button></span>
+      <span class="hint">LEDs</span>
+      <button class="btn small" data-a="x" aria-label="Remove band">✕</button>
+      <div class="chips" data-sw></div></div>`).join('');
+  $('bands').querySelectorAll('.band').forEach(row => {
+    const b = s.bands[+row.dataset.i];
+    swatches(row.querySelector('[data-sw]'), b.c, c => { b.c = c; changed(); });
+    row.querySelectorAll('[data-a]').forEach(btn => btn.onclick = () => {
+      const a = btn.dataset.a;
+      if(a==='+') b.n = Math.min(MAX, b.n + 1);
+      if(a==='-') b.n = Math.max(1, b.n - 1);
+      if(a==='x') s.bands.splice(+row.dataset.i, 1);
+      changed();
+    });
+  });
+  const total = s.bands.reduce((a,b) => a + b.n, 0), need = shiftIdx(cfg).length;
+  $('bandTotal').innerHTML = total === need ? `<span class="ok">${total} of ${need} shift LEDs coloured</span>`
+    : total < need ? `<span class="warn">${total} of ${need}: the last ${need-total} take the last band's colour</span>`
+    : `<span class="warn">${total} of ${need}: the extra ${total-need} are not used</span>`;
+  swatches($('flashA'), s.flashA, c => { s.flashA = c || '#FFFFFF'; changed(); });
+  swatches($('flashB'), s.flashB, c => { s.flashB = c; changed(); }, 'None');
+  seg($('flashSeg'), FLASH_HZ, s.flashHz, v => { s.flashHz = +v; changed(); });
+  const dirLabel = DIRS.find(d => d[0]===s.dir)[1].toLowerCase();
+  $('sumShift').textContent = `${dirLabel}, ${s.group} per step`;
+}
+function stepList(el, c, cold){
+  const r = stepRpms(c, cold);
+  el.innerHTML = r.list.map((v,k) => `<span>${k+1}: <b>${v}</b></span>`).join('') + `<span>flash: <b>${r.flash}</b></span>`;
+}
+function renderRpm(){
+  const r = cfg.rpm;
+  for(const k of ['flash','step','oilTarget','coldFlash','coldStep']) if(document.activeElement !== $(k)) $(k).value = r[k];
+  $('oilGate').textContent = r.oilGate ? 'On' : 'Off'; $('oilGate').classList.toggle('on', r.oilGate);
+  $('coldBlock').hidden = !r.oilGate;
+  stepList($('warmSteps'), cfg, false); stepList($('coldSteps'), cfg, true);
+  const bad = [], first = stepRpms(cfg,false).list[0], coldFirst = stepRpms(cfg,true).list[0];
+  if(first < 1000) bad.push(`the first warm step is at ${first} rpm, near idle`);
+  if(r.oilGate && coldFirst < 1000) bad.push(`the first cold step is at ${coldFirst} rpm, near idle`);
+  if(r.oilGate && r.coldFlash > r.flash) bad.push('the cold flash RPM is above the warm one');
+  $('rpmCheck').innerHTML = bad.length ? `<span class="warn">Check: ${bad.join('; ')}.</span>` : '';
+  $('sumRpm').textContent = `flash ${r.flash}` + (r.oilGate ? `, ${r.coldFlash} below ${r.oilTarget} °C` : '');
+}
+function renderBright(){
+  $('ratio').value = cfg.bright.ratio; $('ratioOut').textContent = cfg.bright.ratio + ' %';
+  seg($('curveSeg'), [['linear','Even'],['square','Soft'],['cube','Gentle']], cfg.bright.curve, v => { cfg.bright.curve = v; changed(); });
+  $('sumBright').textContent = `LEDs ${cfg.bright.ratio} % of screen`;
+  drawGraph();
+}
+function drawGraph(){
+  const c = $('graph'), g = c.getContext('2d'), W = c.width, H = c.height, p = 26;
+  g.clearRect(0,0,W,H);
+  g.strokeStyle = '#26292B'; g.lineWidth = 1; g.font = '18px Roboto,system-ui'; g.fillStyle = '#8B8F96';
+  for(let i=0;i<=4;i++){ const y = p + (H-2*p)*i/4; g.beginPath(); g.moveTo(p,y); g.lineTo(W-p/2,y); g.stroke(); }
+  g.fillText('100 %', p+4, p-6); g.fillText('knob →', W-90, H-6);
+  const X = x => p + (W-1.5*p)*x, Y = v => H-p - (H-2*p)*v;
+  const plot = (fn, col) => { g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); for(let i=0;i<=100;i++){ const x=i/100; i ? g.lineTo(X(x),Y(fn(x))) : g.moveTo(X(x),Y(fn(x))); } g.stroke(); };
+  plot(lcdFrac, '#FFFFFF'); plot(ledScale, '#FFD500');
+  const x = sim.knob; g.strokeStyle = '#7FD4FF'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(x),p); g.lineTo(X(x),H-p); g.stroke();
+  $('knobOut').textContent = `${Math.round(lcdFrac(x)*100)}/${(ledScale(x)*100).toFixed(1)}`;
+  $('knob').title = 'Screen % / LED %';
+}
+function renderPresets(){
+  const text = toText(cfg), dirty = text !== saved;
+  $('presetName').innerHTML = esc(cfg.name) + (dirty ? '<span class="dot" title="Not saved"></span>' : '');
+  $('slots').innerHTML = presets.map((p,i) => `<div class="slot" data-i="${i}">
+      ${p ? `<input value="${esc(p.name)}" maxlength="16" aria-label="Preset ${i+1} name">` : `<span class="empty">Slot ${i+1}: empty</span>`}
+      <button class="btn small" data-a="test" ${p?'':'disabled'}>Test</button>
+      <button class="btn small" data-a="load" ${p?'':'disabled'}>Load</button>
+      <button class="btn small" data-a="store" ${board.ok?'':'disabled'}>Save here</button></div>`).join('');
+  $('slots').querySelectorAll('.slot').forEach(row => {
+    const i = +row.dataset.i, inp = row.querySelector('input');
+    if(inp) inp.onchange = async () => {
+      const p = structuredClone(presets[i]); p.name = cleanName(inp.value);
+      const reply = await post('/api/leds', `op=preset&slot=${i}&` + toText(p));
+      if(reply !== null){ takeBoard(reply); toast(`Renamed slot ${i+1}`); }
+      renderPresets();
+    };
+    row.querySelector('[data-a=test]').onclick = () => { runDemo(structuredClone(presets[i]), `Testing "${presets[i].name}"`); window.scrollTo({top:0, behavior:'smooth'}); };
+    row.querySelector('[data-a=load]').onclick = () => { stopDemo(); cfg = structuredClone(presets[i]); changed(true); toast(`Loaded "${cfg.name}". Save to board to use it.`); };
+    row.querySelector('[data-a=store]').onclick = async () => {
+      const p = structuredClone(cfg); p.name = presets[i]?.name || cfg.name;
+      const reply = await post('/api/leds', `op=preset&slot=${i}&` + toText(p));
+      if(reply !== null){ takeBoard(reply); toast(`Saved to slot ${i+1}`); }
+      renderPresets();
+    };
+  });
+  $('json').value = text;
+  $('saveState').textContent = !board.ok ? (BOARD ? 'Display not reached' : 'Preview only') : dirty ? 'Changes not saved to the board' : 'Saved on the board';
+  $('revert').disabled = !dirty;
+  renderBoard();
+}
+
+function renderAll(){ renderStrip(); renderEditbar(); renderLayout(); renderShift(); renderRpm(); renderBright(); renderPresets(); }
+function changed(full){ if(full) sel.clear(); if(sim.demo && !sim.demo.label) sim.demo.cfg = cfg; renderAll(); }
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1600); }
+/* ---------- events ---------- */
+$('strip').onclick = e => {
+  const l = e.target.closest('.led'); if(!l) return;
+  if(sim.demo || sim.bench){ toast('Stop the demo first, then tap the LEDs'); return; } const i = +l.dataset.i; sel.has(i) ? sel.delete(i) : sel.add(i); renderStrip(); renderEditbar();
+};
+$('selNone').onclick = () => { sel.clear(); renderStrip(); renderEditbar(); };
+$('selShift').onclick = () => { sel = new Set(shiftIdx(cfg)); renderStrip(); renderEditbar(); };
+function resize(n){
+  n = Math.max(1, Math.min(MAX, n));
+  cfg.count = n; cfg.fn = standardLayout(n); cfg.own = Array(n).fill(null); sel.clear(); changed();
+}
+$('countDown').onclick = () => resize(cfg.count - 1);
+$('countUp').onclick = () => resize(cfg.count + 1);
+$('autoLayout').onclick = () => resize(cfg.count);
+$('addBand').onclick = () => { const b = cfg.shift.bands; b.push({n:2, c: b.length ? b[b.length-1].c : '#FFFFFF'}); changed(); };
+const LIMITS = {flash:[1000,9000], step:[25,2000], oilTarget:[20,150], coldFlash:[1000,9000], coldStep:[25,2000]};
+for(const k of Object.keys(LIMITS))
+  $(k).onchange = () => { const v = Math.round(+$(k).value); if(Number.isFinite(v)) cfg.rpm[k] = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], v)); changed(); };
+$('oilGate').onclick = () => { cfg.rpm.oilGate = !cfg.rpm.oilGate; changed(); };
+$('ratio').oninput = () => { cfg.bright.ratio = +$('ratio').value; changed(); };
+$('rpm').oninput = () => { sim.rpm = +$('rpm').value; sim.sweep = false; $('sweep').classList.remove('on'); };
+$('oil').oninput = () => { sim.oil = +$('oil').value; renderRpm(); };
+$('knob').oninput = () => { sim.knob = +$('knob').value / 100; drawGraph(); };
+$('sweep').onclick = () => { stopDemo(); sim.sweep = !sim.sweep; sim.sweepT0 = performance.now(); $('sweep').classList.toggle('on', sim.sweep); };
+$('demo').onclick = () => runDemo(structuredClone(cfg), '');
+$('demoStop').onclick = async () => { stopDemo(); if(board.mode === 'show' || board.mode === 'demo') await setMode('live'); };
+$('bench').onclick = async () => {
+  if(sim.bench){ stopDemo(); if(board.mode === 'demo') await setMode('live'); return; }
+  stopDemo(); sim.sweep = false; $('sweep').classList.remove('on'); sel.clear(); renderStrip(); renderEditbar();
+  sim.bench = {t0: performance.now()}; $('demoCap').hidden = false; $('bench').classList.add('on');
+  if(BOARD && board.ok) await setMode('demo');
+};
+$('stripLive').onclick = () => { stopDemo(); setMode('live'); };
+$('stripOff').onclick = () => { stopDemo(); setMode('off'); };
+document.querySelectorAll('[data-sig]').forEach(b => b.onclick = () => {
+  const k = b.dataset.sig; sim.sig[k] = !sim.sig[k]; b.classList.toggle('on', sim.sig[k]);
+});
+$('save').onclick = async () => {
+  cfg.name = cleanName(cfg.name);
+  const text = toText(cfg), reply = await post('/api/leds', 'op=save&' + text);
+  if(reply === null) return;
+  saved = toText(takeBoard(reply)); renderPresets(); toast('Saved to board');
+};
+$('revert').onclick = () => { const back = fromText(saved); if(back){ cfg = back; changed(true); } };
+
+renderAll();
+requestAnimationFrame(frame);
+boardLoad();
+if(BOARD) setInterval(() => { if(!document.hidden) pollState(); }, 1000);
+
+</script>
+</body>
+</html>

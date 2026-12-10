@@ -1,9 +1,9 @@
-# LILYGO phone dashboard and Alcy1
+# LILYGO phone dashboard, Alcy2 and Alcy1
 
 The LILYGO T-Display-S3 sketch (`firmware/lilygo_display/ZD8_LILYGO_Display`) does three things:
 
-- shows the **Tach** (the RS-style gauge, start page), the **Alcy1** shift game, Overview and Gear pages on its own 1.9-inch screen;
-- runs its own Wi-Fi network and serves a **phone cluster** (Overview, Tach, Alcy1, Readings, with a menu for the settings) and the older tabbed dashboard;
+- shows **Alcy2** (the anime gauge, start page), the **Tach** (RS-style gauge), Overview and Gear pages on its own 1.9-inch screen;
+- runs its own Wi-Fi network and serves a **phone cluster** (Overview, Tach, Alcy1, Readings, Logger, with a menu for the settings), live APA102 shift light configuration (`/leds`) and the older tabbed dashboard;
 - accepts a recorded drive over USB so you can test everything at a desk.
 
 Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots use test values):
@@ -16,9 +16,9 @@ Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots 
 
 ![Readings landscape](../images/phone-readings-landscape.png)
 
-| LCD pages | Alcy1 shift game |
-|---|---|
-| ![LCD pages](../images/lilygo-lcd-pages.png) | ![Alcy1](../images/alcy1-lcd.png) |
+| LCD pages | Alcy2 (LCD start page) | Alcy1 shift game |
+|---|---|---|
+| ![LCD pages](../images/lilygo-lcd-pages.png) | ![Alcy2](../images/alcy2-lcd.png) | ![Alcy1](../images/alcy1-lcd.png) |
 
 ## Connect a phone
 
@@ -30,11 +30,12 @@ Phone Overview and Readings, portrait and landscape (v0.4.7; the Overview shots 
 ## Cluster (http://192.168.4.1)
 
 The cluster is landscape first and has no top bar. Tap the **left third** of the screen for the next page:
-Overview, Tach, Alcy1, Readings, then Overview again. Tap the **right third** for the menu: **Return**,
+Overview, Tach, Alcy1, Readings, Logger, then Overview again. Tap the **right third** for the menu: **Return**,
 **Full screen** (Android browsers; hidden on the iPhone, where Safari has no full screen for a page),
-HUD mirror and the display settings. The display pushes each new reading to the phone as soon as it arrives;
-if the push connection drops, the page falls back to asking about ten times a second. After uploading new
-firmware, reload the page on the phone.
+HUD mirror, LED settings (`/leds`) and the display settings. The display pushes each new reading to the phone as soon as it arrives;
+if the push connection drops, the page falls back to asking about ten times a second. The **Logger** page streams
+accepted gateway packets over `/logws` into IndexedDB so you can save a `.ZD8` recording from your phone.
+After uploading new firmware, reload the page on the phone.
 
 ## Tabbed dashboard (http://192.168.4.1/remote)
 
@@ -68,13 +69,15 @@ The older dashboard with tabs is still there:
    so the Alcy1 score starts again.
 
 Hold **GPIO14** for one second to switch between live gateway reception and the built-in demo. In demo mode
-BOOT steps through nine shift scenarios.
+BOOT steps through the built-in scenarios. While receiving live gateway data with cruise main off, the
+cruise stalk also controls the display: **up** cycles saved shift light presets, **down** cycles LCD pages,
+and a **2 s pull** restarts the display with preset 1.
 
-## Alcy1 scoring in short
+## Alcy2 and Alcy1 scoring in short
 
 Alcy1 finds the destination gear when RPM locks to a new ratio, and grades the RPM gap just before the
 clutch forced the engine onto that gear. A late gear report cannot hide a missed blip. Results are PERFECT, GREAT, GOOD or MISS; OVER-REV warns when
 the downshift target is above 7,000 rpm, and NO SCORE means the data could not support a grade. See
 [shift and clutch timing](../analysis/shift-and-clutch-timing.md) for the measurements behind it.
 
-The same scorer runs offline in `tools/alcy1-shift-game.html` and `tools/clutch-club.html`.
+The same scorer runs offline in `tools/alcy1-shift-game.html` and `tools/clutch-club.html`. The Alcy2 sprites, asset packer and browser preview are in [tools/alcy2](../../tools/alcy2/).

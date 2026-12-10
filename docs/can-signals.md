@@ -47,9 +47,11 @@ Nothing below is **Verified** yet. Treat everything as an engineering estimate, 
 | `0x143` | 50 Hz | Second vehicle speed | same as `0x139` | Matched `0x139` exactly in every comparison; likely the same source |
 | `0x13B` | 50 Hz | Lateral acceleration, m/s² | signed `B6 × 0.2` | Correlated with board IMU (r ≈ 0.995); positive = left |
 | `0x13B` | 50 Hz | Longitudinal acceleration, m/s² | signed `B7 × −0.1` | Correlated with speed slope |
+| `0x146` | — | Cruise control stalk | `B5` (rest `0x01`): up `0x10`, down `0x08`, pull `0x20`, side button `0x04` | Observed; used only while `0x241` `B6 & 0x40` (cruise main) is off |
 | `0x228` | — | Reverse | `B2 & 0x01` | Observed |
 | `0x241` | 20 Hz | Forward gear 1–6 | unsigned LE bits 35–37; 0 = neutral or unknown | Driver compared it with the dash gear indicator |
 | `0x241` | 20 Hz | Clutch pedal switch | `B5 & 0x80` | Observed. A switch, not pedal position |
+| `0x241` | — | Cruise main switch | `B6 & 0x40` | Observed; toggles with the cruise stalk side button |
 | `0x345` | 10 Hz | Oil temperature, °C | `B3 − 40` | Observed, plausible warm-up |
 | `0x345` | 10 Hz | Coolant temperature, °C | `B4 − 40` | Observed, plausible warm-up |
 | `0x390` | 10 Hz | Intake air temperature, °C | see upstream map | Observed |

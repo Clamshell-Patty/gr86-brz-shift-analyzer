@@ -17,7 +17,24 @@ drivers.
 
 ![Phone dashboard in landscape](docs/images/phone-landscape.png)
 
-## New: RS gauge v1.1, more accurate
+## New: Alcy2 anime gauge, live shift lights and cruise stalk control (v0.5.22)
+
+- **Alcy2** is now the LILYGO's startup page (replaces Alcy1 on the LCD; Alcy1 stays available on the phone):
+  15 expressions, per-pose eye blinking, procedural animations, a Paper Mario horizontal spin on heel-and-toe
+  downshifts, and a CAN `0x13B` 2-axis G-meter with a `0.4 g` deadzone.
+- **Full-resolution sprites and preview:** all 15 hand-cropped transparent PNGs, LCD sprites, blink patches,
+  asset packer and interactive browser preview live in [tools/alcy2](tools/alcy2/).
+- **Live APA102 shift lights (`/leds`):** configure up to 20 LEDs (shift progression, turn signals, flash,
+  four saved NVS presets) from the phone (`tools/phone-leds.html`). The brightness knob is on by default,
+  with a saved phone slider override.
+- **Cruise stalk control:** when cruise main is off, stalk up cycles saved shift light presets, stalk down
+  cycles LCD pages, and a 2 s pull restarts the display with preset 1.
+- **Phone `.ZD8` data logger:** record accepted gateway packets over `/logws` directly from the phone cluster.
+- **Updated Overview layout** on the LILYGO LCD.
+
+![Alcy2 anime gauge on the LILYGO LCD](docs/images/alcy2-lcd.png)
+
+## RS gauge v1.1, more accurate
 
 I missed my RS5, so I made an RS gauge. The angled "厂" (boomerang) tachometer, redrawn from scratch,
 is the LILYGO's start page and the **Tach** page of the phone cluster, with a Welcome animation at power-on
@@ -51,7 +68,7 @@ On the LILYGO's own 320 x 170 screen:
 |---|---|---|
 | ![Phone tach](docs/images/rs-gauge-phone.png) | ![Welcome](docs/images/rs-gauge-welcome.png) | ![Wake](docs/images/rs-gauge-wake.png) |
 
-## Also new: phone cluster and a shift light bench test
+## Phone cluster and shift light hardware
 
 - The phone opens straight into a landscape **cluster** (Overview, Tach, Alcy1, Readings): tap the left third
   for the next page, the right third for the menu. Readings are pushed to the phone as they arrive, about
@@ -69,7 +86,7 @@ Car CAN (ASC connector, behind glovebox)
   -> Ansix BRZ/GR86 CAN adapter
   -> ESP32 + MrDIY CAN shield, switch in R      firmware/gateway        receive-only gateway
   -> encrypted ESP-NOW broadcast
-       -> LILYGO T-Display-S3                    firmware/lilygo_display  tach, LCD pages, Alcy1, phone dashboard over Wi-Fi
+       -> LILYGO T-Display-S3                    firmware/lilygo_display  Alcy2, RS tach, LCD pages, phone cluster over Wi-Fi
        -> Waveshare 1.8" AMOLED                  firmware/waveshare_dashboard  touch pages, SD recorder
 ```
 
@@ -80,10 +97,10 @@ No OBD port and no OBD polling: the data comes from frames the car already sends
 | Folder | Contents |
 |---|---|
 | `firmware/gateway` | Receive-only gateway, v0.3.0. Listen-only CAN controller, no transmit queue. |
-| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.5.12: RS-style tach as the start page, a landscape phone cluster (Overview, Tach, Alcy1, Readings) with live push updates, a shift light bench test (brightness knob and APA102 LED demo), Alcy1 shift game on the LCD and the phone, Overview/Gear pages, phone dashboard with live readings, raw CAN frames and a HUD mirror button, USB replay with a playback slider. The gear stays blank in neutral and between gears, so nothing flashes during shifts. |
+| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.5.22: Alcy2 anime gauge as the start page (15 poses, blinking, animations, heel-and-toe spin, 0.4 g G-meter), RS-style tach, updated Overview and Gear pages, live APA102 shift lights (`/leds` with 4 saved presets and brightness knob), cruise stalk control, landscape phone cluster with WebSocket push and `.ZD8` logger (`/logws`), Alcy1 on the phone, and USB replay with a playback slider. The gear stays blank in neutral and between gears, so nothing flashes during shifts. |
 | `firmware/waveshare_dashboard` | Waveshare AMOLED dashboard, v0.3.7: eight swipe pages, microSD recorder with board IMU. Ships silent: voice clips are not included. |
 | `simulator` | **LAB ONLY** LILYGO radio simulator, v0.3.2, for testing displays at a desk. Never connect it to a car. |
-| `tools` | Key generation, recording reader, USB replay panel with a seek slider and shift jumps, the [RS-style tach generator](tools/rs_gauge/), passive-CAN source check, and offline HTML tools: Clutch Club, the Alcy1 shift game and a CAN replay viewer. |
+| `tools` | Key generation, recording reader, USB replay panel with a seek slider and shift jumps, [Alcy2 sprites, asset packer and preview](tools/alcy2/), [phone LED settings](tools/phone-leds.html), the [RS-style tach generator](tools/rs_gauge/), passive-CAN source check, and offline HTML tools: Clutch Club, the Alcy1 shift game and a CAN replay viewer. |
 | `electronics` | Circuits you build yourself: the [shift light](electronics/shift-light/) with its breadboard drawing, translator pinout, parts and checks before power. |
 | `docs` | [CAN signals](docs/can-signals.md), [hardware](docs/hardware.md), guides and analysis. |
 

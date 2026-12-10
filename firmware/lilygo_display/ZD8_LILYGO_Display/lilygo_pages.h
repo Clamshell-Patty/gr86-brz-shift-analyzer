@@ -22,6 +22,17 @@
 //   selection and caution, status colours always paired with a word.
 
 namespace lilygo_ui {
+// v0.5.22 Overview inputs that are not in raijin::Screen.
+struct DashLine { float rpm; uint16_t color; unsigned alpha; };
+struct DashExtras {
+  double fuelL = NAN;      // litres, NaN when missing or stale
+  double airC = NAN;       // 0x390 air temperature (sensor location not established)
+  bool phone = false;      // a phone is on the display's Wi-Fi
+  float mark = NAN;        // shift assistant: RPM at clutch-in
+  float markA = 0.0f;      // its opacity (fades 600 ms after release)
+  DashLine lines[6] = {};
+  int lineCount = 0;
+};
 namespace detail {
 
 const int kW = 320;
@@ -290,7 +301,7 @@ const float kCellH = 100.0f;
 const float kPitch = 76.0f;
 const float kSlant = 0.1228f;  // tan(7 deg)
 
-inline void span(uint16_t* px, int y, float xl, float xr, uint16_t c) {
+inline void span(uint16_t* px, int y, float xl, float xr, uint16_t c, unsigned a = 255u) {
   if (y < 0 || y >= kH) return;
   if (xl < 0.0f) xl = 0.0f;
   if (xr > static_cast<float>(kW)) xr = static_cast<float>(kW);
@@ -298,15 +309,15 @@ inline void span(uint16_t* px, int y, float xl, float xr, uint16_t c) {
   const int il = static_cast<int>(xl);
   const int ir = static_cast<int>(xr);
   if (il == ir) {
-    put(px, il, y, c, coverage(xr - xl));
+    put(px, il, y, c, coverage(xr - xl) * a / 255u);
     return;
   }
-  put(px, il, y, c, coverage(static_cast<float>(il + 1) - xl));
-  for (int x = il + 1; x < ir; ++x) put(px, x, y, c);
-  if (xr > static_cast<float>(ir)) put(px, ir, y, c, coverage(xr - static_cast<float>(ir)));
+  put(px, il, y, c, coverage(static_cast<float>(il + 1) - xl) * a / 255u);
+  for (int x = il + 1; x < ir; ++x) put(px, x, y, c, a);
+  if (xr > static_cast<float>(ir)) put(px, ir, y, c, coverage(xr - static_cast<float>(ir)) * a / 255u);
 }
 
-inline void fillConvex(uint16_t* px, const Pt* v, int n, uint16_t c) {
+inline void fillConvex(uint16_t* px, const Pt* v, int n, uint16_t c, unsigned alpha = 255u) {
   if (n < 3) return;
   float top = v[0].y, bottom = v[0].y;
   for (int i = 1; i < n; ++i) {
@@ -336,7 +347,7 @@ inline void fillConvex(uint16_t* px, const Pt* v, int n, uint16_t c) {
         }
       }
     }
-    if (hit) span(px, y, xl, xr, c);
+    if (hit) span(px, y, xl, xr, c, alpha);
   }
 }
 
@@ -557,64 +568,200 @@ inline void tempCell(uint16_t* px, int x, int y, int w, int h, const char* name,
 
 // ------------------------------------------------------------------ pages
 
-inline void drawOverview(uint16_t* px, const raijin::Screen& screen, const char* source) {
-  const raijin::Link link = screen.view.link;
-  const bool fresh = linkFresh(link);
-  topBar(px, "OVERVIEW", 0, link, source);
+// Overview layout: gear and RPM first, the phone
+// overview data around them. The RPM bar runs under the gear, up a diagonal at the digits' 7-degree slant and
+// along the top: 32 cells of 250 RPM with 1 to 7 printed in it, yellow from 4000 (warm) and solid red past the
+// limit (7500 with oil at 80 C or more, else 4000). The RS gauge shift assistant draws on it.
+constexpr uint16_t rgb565(unsigned r, unsigned g, unsigned b) {
+  return static_cast<uint16_t>(((r & 0xF8u) << 8) | ((g & 0xFCu) << 3) | (b >> 3));
+}
+const uint16_t kCyan = rgb565(0x00, 0xD8, 0xFF);     // reverse
+const uint16_t kUpLine = rgb565(0x2F, 0xB8, 0xFF);   // shift assistant: an upshift target
+const uint16_t kClutchC = rgb565(0xFF, 0xA2, 0x1F);  // shift game pedal colours
+const uint16_t kBrakeC = rgb565(0xFF, 0x2E, 0x43);
+const uint16_t kThrottleC = rgb565(0x3D, 0x7B, 0xFF);
+const float kBarT = 12.0f;                           // bar thickness
 
-  // Speed, BLOCK 66 px.
-  label(px, 12, 26, "SPEED", kDim);
-  const double speed = screen.view.speed;
-  if (fresh && plausible(speed, 0.0, 400.0)) {
-    char buf[8];
-    formatInt(roundTo(speed, 1.0), buf, 8);
-    blockRight(px, 178.0f, 38.0f, 66.0f, buf, kInk);
+inline float diagX(float y) { return 100.0f + (166.0f - y) * kSlant; }   // diagonal's left edge
+inline int runOf(float c) { return c < 7.0f ? 0 : (c < 19.0f ? 1 : 2); }
+// The line across the bar at cell position c (0..32) in run 0 (bottom), 1 (diagonal) or 2 (top). The bottom
+// run ends on the diagonal's left edge and the top run starts on its right edge, so the runs join.
+inline void across(float c, int run, Pt& a, Pt& b) {
+  if (run == 0) {
+    const float x = 4.0f + c / 7.0f * (diagX(166.0f) - 4.0f);
+    a = {x + kBarT * kSlant, 166.0f - kBarT}; b = {x, 166.0f};
+  } else if (run == 1) {
+    const float y = 166.0f - (c - 7.0f) / 12.0f * 162.0f;
+    a = {diagX(y), y}; b = {diagX(y) + kBarT, y};
   } else {
-    hatch(px, 12, 38, 168, 66, kLine);
-    blockRight(px, 178.0f, 38.0f, 66.0f, "--", kDim);
+    const float x0 = diagX(16.0f) + kBarT, x = x0 + (c - 19.0f) / 13.0f * (316.0f - x0);
+    a = {x + kBarT * kSlant, 4.0f}; b = {x, 4.0f + kBarT};
   }
-  label(px, 184, 97, "KM/H", kDim);
+}
+// Fill the bar from c0 to c1, split at the two corners. inner/outer (0..1) choose a band across the bar.
+inline void barFill(uint16_t* px, float c0, float c1, uint16_t col, unsigned alpha = 255u, float inner = 0.0f, float outer = 1.0f) {
+  float cuts[4] = {c0, 0, 0, 0};
+  int n = 1;
+  for (float k : {7.0f, 19.0f}) if (k > c0 && k < c1) cuts[n++] = k;
+  cuts[n++] = c1;
+  for (int i = 0; i + 1 < n; ++i) {
+    const int run = runOf((cuts[i] + cuts[i + 1]) * 0.5f);
+    Pt a0, b0, a1, b1;
+    across(cuts[i], run, a0, b0);
+    across(cuts[i + 1], run, a1, b1);
+    auto at = [](Pt p, Pt q, float f) { return Pt{p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f}; };
+    const Pt v[4] = {at(a0, b0, inner), at(a1, b1, inner), at(a1, b1, outer), at(a0, b0, outer)};
+    fillConvex(px, v, 4, col, alpha);
+  }
+}
+// A line across the bar at an RPM, w pixels wide.
+inline void barLine(uint16_t* px, float rpm, float w, uint16_t col, unsigned alpha) {
+  const float c = rpm / 250.0f, d = w / 2.0f / 13.0f;   // a cell is about 13 px long
+  barFill(px, c - d, c + d, col, alpha);
+}
 
-  // Gear card.
-  card(px, 222, 24, 86, 82, 12, kPanel, kEdge);
-  label(px, 230, 30, "GEAR", kDim);
-  const char g = fresh ? gearOf(screen) : '-';
-  const char gs[2] = {g, '\0'};
-  const float gh = 56.0f;
-  const float gx = 222.0f + (86.0f - blockWidth(gs, gh)) * 0.5f;
-  if (!fresh) {
-    hatch(px, 224, 42, 82, 62, kLine);
-    blockText(px, gx, 44.0f, gh, gs, kDim);
-  } else if (g == '-' || g == 'N') {
-    // Neutral and the gap between gears stay blank so the card does not flash during shifts.
-  } else {
-    uint16_t col = g == 'R' ? kIce : kInk;
-    if (screen.view.dim) {
-      col = kDim;
-      label(px, 262, 30, "HELD", kDim);
+inline void segGlyph(uint16_t* px, float x, float y, float h, uint8_t mask, uint16_t on, uint16_t ghost) {
+  const float s = h / kCellH;
+  for (int i = 0; i < 7; ++i) {
+    int n = 0;
+    const Pt* src = blockSegment(i, n);
+    Pt v[6];
+    for (int k = 0; k < n && k < 6; ++k) v[k] = {x + (src[k].x + (kCellH - src[k].y) * kSlant) * s, y + src[k].y * s};
+    fillConvex(px, v, n, (mask >> i) & 1u ? on : ghost);
+  }
+}
+
+inline void dashBox(uint16_t* px, int x, int y, int w, int h, const char* name, const char* unit, double v,
+                    bool has, uint16_t flood, bool flooded, float digitH) {
+  fill(px, x, y, w, h, flooded ? flood : kPanel);
+  if (!flooded) frame(px, x, y, w, h, kEdge);
+  if (!has) hatch(px, x + 1, y + 1, w - 2, h - 2, kLine);
+  const uint16_t lab = flooded ? kBg : kDim, fg = flooded ? kBg : (has ? kInk : kDim);
+  label(px, x + 4, y + 4, name, lab);
+  label(px, x + w - 4 - labelWidth(unit), y + 4, unit, lab);
+  char buf[8] = "--";
+  if (has) formatInt(roundTo(v, 1.0), buf, 8);
+  blockRight(px, static_cast<float>(x + w - 5), static_cast<float>(y + h) - digitH - 4.0f, digitH, buf, fg);
+}
+
+inline void disc(uint16_t* px, float cx, float cy, float r, uint16_t c) {
+  for (int y = int(cy - r) - 1; y <= int(cy + r) + 1; ++y)
+    for (int x = int(cx - r) - 1; x <= int(cx + r) + 1; ++x) {
+      const float d = std::sqrt((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy));
+      if (d < r + 0.5f) put(px, x, y, c, coverage(r + 0.5f - d));
     }
-    blockText(px, gx, 44.0f, gh, gs, col);
+}
+
+inline void drawOverview(uint16_t* px, const raijin::Screen& screen, const char* source, const DashExtras& ex) {
+  const raijin::View& v = screen.view;
+  const bool fresh = linkFresh(v.link);
+  const double oil = fresh && plausible(v.oil, -40.0, 200.0) ? v.oil : NAN;
+  const double cool = fresh && plausible(v.cool, -40.0, 200.0) ? v.cool : NAN;
+  const double rpm = fresh && plausible(v.rpm, 0.0, 9000.0) ? v.rpm : NAN;
+  const double speed = fresh && plausible(v.speed, 0.0, 400.0) ? v.speed : NAN;
+  const float limit = std::isfinite(oil) && oil >= 80.0 ? 7500.0f : 4000.0f;
+  const float yellowFrom = limit > 5000.0f ? 4000.0f : limit - 1500.0f, redFrom = limit - 500.0f;
+  auto zone = [&](float r) { return r >= redFrom ? kRed : (r >= yellowFrom ? kYel : kInk); };
+  const bool flash = std::isfinite(rpm) && rpm >= limit - 150.0f && ((screen.now / 62) % 2) == 0;
+
+  // RPM bar
+  const float rc = std::isfinite(rpm) ? static_cast<float>(rpm) / 250.0f : -1.0f;
+  for (int i = 0; i < 32; ++i) {
+    const float r0 = i * 250.0f;
+    const uint16_t z = zone(r0);
+    // Only the cells past the limit are solid red (two when warm); the limit
+    // itself is a red edge on the cell before. No data: no limit to show.
+    const bool lit = rc >= i + 0.5f, solid = fresh && i * 250.0f >= limit;
+    barFill(px, float(i), float(i + 1), lit || solid ? z : kLine);
+    if (!lit && !solid && z != kInk) barFill(px, float(i), float(i + 1), z, 170u, 0.8f, 1.0f);
+  }
+  // 1 px cuts between cells
+  for (int i = 1; i < 32; ++i) {
+    const int run = i == 7 ? 0 : (i == 19 ? 2 : runOf(float(i)));
+    Pt a, b, c, d;
+    across(float(i) - 0.04f, run, a, b);
+    across(float(i) + 0.04f, run, c, d);
+    const Pt q[4] = {a, c, d, b};
+    fillConvex(px, q, 4, kBg);
+  }
+  if (fresh) barFill(px, limit / 250.0f - 0.2f, limit / 250.0f - 0.04f, kRed);   // the limit edge
+  // shift assistant: ghost back to the clutch-in RPM, the mark, and the gear target lines
+  if (std::isfinite(ex.mark) && ex.markA > 0.0f && std::isfinite(rpm)) {
+    const unsigned a = static_cast<unsigned>(ex.markA * 255.0f);
+    if (rpm < ex.mark) barFill(px, static_cast<float>(rpm) / 250.0f, ex.mark / 250.0f, kInk, a * 56u / 255u);
+    barLine(px, ex.mark, 2.0f, rpm >= ex.mark ? kBg : kInk, a);
+  }
+  for (int i = 0; i < ex.lineCount; ++i) barLine(px, ex.lines[i].rpm, 2.5f, ex.lines[i].color, ex.lines[i].alpha);
+  // 1 to 7 inside the bar
+  for (int k = 1; k <= 7; ++k) {
+    const float c = k * 4.0f + 0.5f;
+    Pt a, b;
+    across(c, runOf(c), a, b);
+    const char t[2] = {char('0' + k), '\0'};
+    const bool lit = rc >= c;
+    label(px, int((a.x + b.x) * 0.5f) - 2, int((a.y + b.y) * 0.5f) - 3, t, lit || (fresh && k * 1000.0f >= limit) ? kBg : kDim);
   }
 
-  // RPM value and bar. Shown to the nearest 10 RPM.
-  const double rpm = screen.view.rpm;
-  const bool rpmOk = fresh && plausible(rpm, 0.0, 9000.0);
-  if (rpmOk) {
-    char buf[8];
-    formatInt(roundTo(rpm, 10.0), buf, 8);
-    blockRight(px, 86.0f, 113.0f, 24.0f, buf, kInk);
-  } else {
-    hatch(px, 12, 112, 76, 26, kLine);
-    blockRight(px, 86.0f, 113.0f, 24.0f, "--", kDim);
+  // Gear: blank in neutral and between gears, reverse a cyan "r".
+  const char g = fresh ? gearOf(screen) : '-';
+  uint8_t mask = 0;
+  uint16_t gc = kInk;
+  if (!fresh) { mask = 0x40; gc = kDim; }
+  else if (g == 'R') { mask = 0x50; gc = kCyan; }
+  else if (g >= '1' && g <= '6') {
+    bool diag = false, leg = false;
+    mask = blockMask(g, diag, leg);
+    gc = v.dim ? kDim : (flash ? kRed : (std::isfinite(rpm) ? zone(static_cast<float>(rpm)) : kInk));
   }
-  label(px, 98, 113, "RPM", kDim);
-  label(px, 98 + (12 * 212) / 15 + 3, 113, "6", kDim);
-  label(px, 98 + (14 * 212) / 15 + 3, 113, "7", kDim);
-  rpmBar(px, 98, 124, 210, 14, rpm, rpmOk);
+  segGlyph(px, 2.0f, 8.0f, 138.0f, mask, gc, kLine);
 
-  // Temperatures.
-  tempCell(px, 12, 144, 144, 24, "OIL", screen.view.oil, fresh, 80.0, 120.0, 130.0);
-  tempCell(px, 164, 144, 144, 24, "COOLANT", screen.view.cool, fresh, 80.0, 105.0, 115.0);
+  // RPM (on purpose bigger than speed) and speed
+  char buf[8];
+  label(px, 134, 21, "RPM", kDim);
+  if (std::isfinite(rpm)) formatInt(roundTo(rpm, 10.0), buf, 8); else { buf[0] = buf[1] = '-'; buf[2] = 0; }
+  blockRight(px, 228.0f, 29.0f, 30.0f, buf, std::isfinite(rpm) ? kInk : kDim);
+  fill(px, 232, 20, 1, 40, kLine);
+  label(px, 284 - labelWidth("KM/H"), 21, "KM/H", kDim);
+  if (std::isfinite(speed)) formatInt(roundTo(speed, 1.0), buf, 8); else { buf[0] = buf[1] = '-'; buf[2] = 0; }
+  blockRight(px, 284.0f, 39.0f, 20.0f, buf, std::isfinite(speed) ? kInk : kDim);
+  fill(px, 130, 63, 154, 1, kLine);
+
+  // Oil and coolant: plain unless blue below 80, yellow above 110, red above 120. Fuel, air.
+  auto tcol = [](double t, bool& flood) {
+    flood = std::isfinite(t) && (t < 80.0 || t > 110.0);
+    return t < 80.0 ? kIce : (t > 120.0 ? kRed : kYel);
+  };
+  bool fl = false;
+  uint16_t c = tcol(oil, fl);
+  dashBox(px, 124, 68, 78, 50, "OIL", "\x7F" "C", oil, std::isfinite(oil), c, fl, 30.0f);
+  c = tcol(cool, fl);
+  dashBox(px, 206, 68, 78, 50, "COOL", "\x7F" "C", cool, std::isfinite(cool), c, fl, 30.0f);
+  const double fuel = fresh ? ex.fuelL : NAN, air = fresh ? ex.airC : NAN;
+  dashBox(px, 124, 122, 78, 45, "FUEL", "L", fuel, std::isfinite(fuel), kYel, std::isfinite(fuel) && fuel < 8.0, 26.0f);
+  dashBox(px, 206, 122, 78, 45, "AIR", "\x7F" "C", air, std::isfinite(air), kPanel, false, 26.0f);
+
+  // Clutch, brake, throttle (shift game colours), no wider than their letters.
+  const double kpa = fresh && plausible(v.kpa, -100.0, 20000.0) ? v.kpa : NAN;
+  const double pedal = fresh && plausible(v.pedal, 0.0, 100.0) ? v.pedal : NAN;
+  const double fr[3] = {fresh && v.clutch >= 0 ? double(v.clutch) : NAN,
+                        std::isfinite(kpa) ? std::fmin(1.0, std::fmax(0.0, kpa / 7500.0)) : NAN,
+                        std::isfinite(pedal) ? pedal / 100.0 : NAN};
+  const uint16_t pc[3] = {kClutchC, kBrakeC, kThrottleC};
+  const char* tags[3] = {"C", "B", "T"};
+  for (int i = 0; i < 3; ++i) {
+    const int x = 290 + i * 9, top = 20, h = 128;
+    fill(px, x, top, 6, h, kLine);
+    if (std::isfinite(fr[i])) { const int f = int(fr[i] * h + 0.5); fill(px, x, top + h - f, 6, f, pc[i]); }
+    label(px, x, top + h + 3, tags[i], std::isfinite(fr[i]) ? pc[i] : kDim);
+  }
+  // Status: triangle = source, square = phone on the display's Wi-Fi, circle = car data.
+  const uint16_t src = same(source, "demo") ? kYel : (same(source, "usb") ? kIce : kGrn);
+  const Pt tri[3] = {{290.0f, 162.0f}, {296.5f, 165.5f}, {290.0f, 169.0f}};
+  fillConvex(px, tri, 3, src);
+  fill(px, 299, 162, 7, 7, ex.phone ? kGrn : kDim);
+  const raijin::Link l = v.link;
+  disc(px, 311.5f, 165.5f, 3.5f, l == raijin::Link::Live ? kGrn : (l == raijin::Link::Loss || l == raijin::Link::Stale) ? kYel
+                                   : l == raijin::Link::Lost ? kRed : kDim);
 }
 
 inline void drawGearPage(uint16_t* px, const raijin::Screen& screen, const char* source) {
@@ -745,12 +892,53 @@ inline int drawSecret(uint16_t* px, int x, int y, int maxW, const char* s) {
 
 // Overview when gearPage is false, Gear when true. The RAIJIN game page is
 // drawn elsewhere. source: "gateway", "usb" (recorded bench replay) or "demo".
-inline void drawPage(uint16_t* pixels, const raijin::Screen& screen, bool gearPage, const char* source) {
+inline void drawPage(uint16_t* pixels, const raijin::Screen& screen, bool gearPage, const char* source,
+                     const DashExtras& extras = DashExtras{}) {
   if (pixels == nullptr) return;
   detail::clear(pixels);
   if (gearPage) detail::drawGearPage(pixels, screen, source);
-  else detail::drawOverview(pixels, screen, source);
+  else detail::drawOverview(pixels, screen, source, extras);
 }
+
+// The RS gauge shift assistant (tach_lcd.h marks()): the RPM at clutch-in is marked and fades 600 ms
+// after release; lines show where other gears would put the RPM at this speed. While driving only the next
+// gear down; with the clutch down every gear in range. Ratios as kRpmPerKmh in tach_lcd_assets.h.
+struct ShiftAssist {
+  float mark = NAN;
+  int64_t releasedAt = -1;
+  bool clutch = false;
+  int from = 0;
+  void update(const raijin::Screen& screen, DashExtras& out) {
+    static const float kRpmPerKmh[7] = {0.0f, 128.9f, 77.5f, 54.5f, 42.9f, 35.3f, 27.075f};
+    const raijin::View& v = screen.view;
+    const int64_t now = screen.now;
+    out.lineCount = 0;
+    const bool live = detail::linkFresh(v.link) && std::isfinite(v.rpm);
+    if (!live) { mark = NAN; releasedAt = -1; clutch = false; from = 0; out.mark = NAN; out.markA = 0.0f; return; }
+    const bool down = v.clutch == 1;
+    const char gc = detail::gearOf(screen);
+    const int gear = gc >= '1' && gc <= '6' ? gc - '0' : 0;
+    if (down && !clutch) { mark = float(v.rpm); releasedAt = -1; if (gear) from = gear; }
+    if (!down && clutch) releasedAt = now;
+    if (!down && gear) from = gear;
+    clutch = down;
+    float a = std::isfinite(mark) ? 1.0f : 0.0f;
+    if (releasedAt >= 0) {
+      a = 1.0f - float(now - releasedAt) / 600.0f;
+      if (a <= 0.0f) { mark = NAN; releasedAt = -1; a = 0.0f; }
+    }
+    out.mark = mark; out.markA = a;
+    const float kmh = std::isfinite(v.speed) ? float(v.speed) : 0.0f;
+    const int g0 = down ? from : gear;
+    for (int g = 1; g <= 6; ++g) {
+      const float r = kmh * kRpmPerKmh[g];
+      if (!g0 || kmh < 5.0f || g == g0 || r <= 300.0f || r >= 8000.0f) continue;
+      if (!down && g != g0 - 1) continue;
+      const uint16_t c = g < g0 ? (r > 6500.0f ? detail::kRed : (r > 4000.0f ? detail::kYel : detail::kInk)) : detail::kUpLine;
+      out.lines[out.lineCount++] = {r, c, down ? 191u : 90u};
+    }
+  }
+};
 
 // Physical-only join page: network, password, remote URL, how to close.
 inline void drawJoin(uint16_t* pixels, const char* network, const char* password) {

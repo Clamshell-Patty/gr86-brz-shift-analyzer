@@ -3,6 +3,7 @@
 #include "can_readings.h"
 #include "gen2_decoder.h"
 #include "raijin_model.h"
+#include "stalk_control.h"
 
 namespace raijin {
 inline bool decodeSample(const zd8::Frame& frame,Sample& out){
@@ -22,12 +23,42 @@ inline bool decodeSample(const zd8::Frame& frame,Sample& out){
 class Receiver {
   uint32_t previous=0;Time extended=0,offset=0;bool valid=false;
   zd8::gen2::State fuelDecoder;
+  // Turn signals for the shift light strip (candidates):
+  // 0x390 byte 6 bit 2 (left) and bit 3 (right) pulse with the lamps; 0x3AE byte 3 bits 4-6 give the
+  // mode (0 off, 1 left, 3 right, 5 hazards).
+  Time leftAt=missingTime,rightAt=missingTime,modeAt=missingTime;int indicator=-1;
 public:
   zd8::SequenceTracker sequence{};
   zd8::CanReadings readings;
-  void reset(){sequence={};previous=0;extended=offset=0;valid=false;fuelDecoder={};readings.reset();}
+  stalk::Control stalk;   // cruise stalk presses for the display (stalk_control.h)
+  void reset(){sequence={};previous=0;extended=offset=0;valid=false;fuelDecoder={};readings.reset();clearTurns();stalk.reset();}
+  void clearTurns(){leftAt=rightAt=modeAt=missingTime;indicator=-1;}
+  // A side is active while the mode (fresh within 1 s) names it, or for 800 ms after its lamp bit was last
+  // set, so the LED holds through the lamp's off phase. Without car data both are off.
+  struct Turns{bool left=false,right=false;};
+  Turns turns(Time now) const {
+    Turns t;
+    const bool mode=modeAt!=missingTime&&now>=modeAt&&now-modeAt<=1000;
+    auto recent=[now](Time at){return at!=missingTime&&now>=at&&now-at<=800;};
+    t.left=(mode&&(indicator==1||indicator==5))||recent(leftAt);
+    t.right=(mode&&(indicator==3||indicator==5))||recent(rightAt);
+    return t;
+  }
   zd8::gen2::Reading fuelPercent(Time now) const {
     return fuelDecoder.read(zd8::gen2::Signal::FuelPct,uint32_t(now));
+  }
+  // Overview: 0x390 air temperature (sensor location not established).
+  zd8::gen2::Reading airC(Time now) const {
+    return fuelDecoder.read(zd8::gen2::Signal::AirC,uint32_t(now));
+  }
+  // v0.5.22: 0x13B accelerometer candidates (m/s^2 -> g; positive left, positive forward).
+  double latG(Time now) const {
+    const auto r = fuelDecoder.read(zd8::gen2::Signal::LateralSourceUnits, uint32_t(now));
+    return std::isfinite(r.value) ? r.value / 9.80665 : NAN;
+  }
+  double longG(Time now) const {
+    const auto r = fuelDecoder.read(zd8::gen2::Signal::LongitudinalSourceUnits, uint32_t(now));
+    return std::isfinite(r.value) ? r.value / 9.80665 : NAN;
   }
   bool accept(Model& state,const zd8::Packet& p,Time rx,bool queueLoss=false){
     const bool freshSession=!sequence.seen||sequence.session!=p.session;
@@ -38,7 +69,7 @@ public:
     previous=p.uptime_ms;
     const bool ready=(p.flags&(zd8::kCanReady|zd8::kSourceSeen))==(zd8::kCanReady|zd8::kSourceSeen)
       &&p.health[zd8::DriverState]==1;
-    if(freshSession||(valid&&!ready)){state.resetLink();fuelDecoder={};readings.reset();}
+    if(freshSession||(valid&&!ready)){state.resetLink();fuelDecoder={};readings.reset();clearTurns();stalk.reset();}
     valid=ready;state.packet(rx,queueLoss||sequence.gaps!=gaps);
     if(ready)for(unsigned i=0;i<p.count;++i){
       const auto& f=p.frames[i];
@@ -46,7 +77,17 @@ public:
       if(age>=0x80000000U)continue;
       const Time sampleAt=extended+offset-age;
       readings.observe(f,sampleAt);
-      if(f.id==0x393){
+      stalk.observe(f,sampleAt);   // 0x146 stalk and 0x241 cruise main; 0x241 still goes on to decodeSample
+      if(f.id==0x390&&!f.flags&&f.dlc==8){
+        if(f.data[6]&4)leftAt=std::max(leftAt,sampleAt);
+        if(f.data[6]&8)rightAt=std::max(rightAt,sampleAt);
+        continue;
+      }
+      if(f.id==0x3ae&&!f.flags&&f.dlc==8){
+        if(modeAt==missingTime||sampleAt>=modeAt){indicator=(f.data[3]>>4)&7;modeAt=sampleAt;}
+        continue;
+      }
+      if(f.id==0x393||f.id==0x13b){
         fuelDecoder.ingest(f,p.uptime_ms,uint32_t(extended+offset));
         continue;
       }

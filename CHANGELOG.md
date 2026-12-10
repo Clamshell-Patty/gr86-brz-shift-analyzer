@@ -2,6 +2,22 @@
 
 What changed in each update, newest first. The firmware versions are in each sketch's first line.
 
+## 2026-12-10: LILYGO v0.5.22 — Alcy2 anime gauge, live shift lights, cruise stalk and phone logger
+
+- **Alcy2 anime gauge (new startup page):** replaces Alcy1 on the LILYGO LCD (Alcy1 remains on the phone).
+  Includes 15 expressions, per-pose eye blinking, procedural sprite animations, Paper Mario horizontal spin on
+  heel-and-toe downshifts, and a CAN `0x13B` 2-axis G-meter with a `0.4 g` deadzone.
+- **Alcy2 sprites and tools (`tools/alcy2/`):** includes all 15 full-resolution hand-cropped transparent PNGs,
+  LCD sprites, 11 blink patches, `anime_lcd_assets.py` to rebuild `anime_assets.h`, and the interactive
+  `anime-gauge.html` browser preview.
+- **Live APA102 shift lights (`/leds`):** configurable up to 20 LEDs (shift progression, turn signals, flash,
+  four saved NVS presets) via `tools/phone-leds.html`, with knob brightness on by default and a saved phone
+  slider override.
+- **Cruise stalk control:** while cruise main is off, stalk up cycles saved shift light presets, stalk down
+  cycles LCD pages, and a 2 s pull restarts the display with preset 1.
+- **Phone `.ZD8` data logger:** records accepted gateway packets over `/logws` in the phone cluster.
+- **Updated Overview layout** on the LILYGO LCD.
+
 ## 2026-12-05: RS gauge v1.1 screenshots, electronics folder
 
 - README and gauge screenshots show RS gauge v1.1 (the LCD frames come from the firmware's own drawing code).
