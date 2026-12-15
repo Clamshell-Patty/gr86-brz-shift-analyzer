@@ -73,7 +73,7 @@ constexpr uint32_t kStalkResetMagic=0x5354524cU;   // "STRL"
 RTC_NOINIT_ATTR uint32_t stalkReset;
 bool applyPresetOne=false;
 int stalkSlot=-1;            // preset slot the stalk last chose, -1 before the first press
-Time toastUntil=0;char toast[32]{};
+Time toastUntil=0;char toast[40]{};
 struct Hold{Hold(){xSemaphoreTake(dataLock,portMAX_DELAY);}~Hold(){xSemaphoreGive(dataLock);}};
 std::atomic<bool> redraw{false};   // a new source: draw at once
 uint32_t shownChange=0;            // the phone control change the loop has applied
@@ -161,6 +161,7 @@ void selectSource(lilygo::Source source,Time now) {
   receiver.reset();
   replay.end();
   if(incoming)xQueueReset(incoming);
+  brain.reset();
   if(source==lilygo::Source::Demo)drive.start(model);
 }
 
@@ -208,8 +209,9 @@ void setBacklight(uint8_t level) {
   portEXIT_CRITICAL(&backlightLock);
   backlight=level;
 }
-uint8_t screenLevel(){
-  return state.controls.knob&&std::isfinite(knob.x)?shiftlight::lcdStep(knob.x):state.controls.brightness;
+shiftlight::LcdDrive screenDrive(){
+  if(state.controls.knob&&std::isfinite(knob.x))return shiftlight::lcdKnobDrive(knob.x);
+  return shiftlight::LcdDrive{state.controls.brightness,256};
 }
 // Always 20 LEDs: a shorter strip ignores the rest, and LEDs past a smaller count are cleared.
 void sendLeds(const shiftlight::Rgb* px){
@@ -245,10 +247,10 @@ void shiftLight(Time now){
       auto& k=state.shift;
       k.mv=std::isfinite(knob.mv)?int32_t(std::lround(knob.mv)):-1;
       k.x=knob.x;
-      k.lcd=std::isfinite(knob.x)?shiftlight::lcdStep(knob.x):0;
+      k.lcd=std::isfinite(knob.x)?shiftlight::lcdKnobDrive(knob.x).hw:0;
       k.led=ledcfg::scale(ledActive(),state.controls.knob&&std::isfinite(knob.x)?knob.x:lilygo::sliderX(state.controls.brightness));
     }
-    if(state.controls.knob)setBacklight(screenLevel());
+    if(state.controls.knob)setBacklight(screenDrive().hw);
   }
   if(now-ledAt<Time(shiftlight::kSampleMs))return;
   ledAt=now;
@@ -285,7 +287,7 @@ void buttons(Time now){
     if(!advanced&&now-nextSince>=40){
       advanced=true;
       Hold h;
-      if(state.source==lilygo::Source::Demo)drive.start(model,drive.chapter()+1);   // v0.5.22: next chapter of the drive
+      if(state.source==lilygo::Source::Demo){drive.start(model,drive.chapter()+1);brain.reset();}   // v0.5.22: next chapter of the drive
       else joinScreen=!joinScreen;
       nextFrame=now;
     }
@@ -302,7 +304,10 @@ bool usePreset(unsigned slot,Time now){
   ledBoard=s;
   if(ledMode!=lilygo::Leds::Show)ledShown=s;
   ledAt=0;stalkSlot=int(slot);
-  char t[32];std::snprintf(t,sizeof(t),"SHIFT LIGHT PRESET %u",slot+1);showToast(t,now);
+  char t[40];
+  if(s.name[0])std::snprintf(t,sizeof(t),"LED P%u: %s",slot+1,s.name);
+  else std::snprintf(t,sizeof(t),"LED PRESET %u",slot+1);
+  showToast(t,now);
   return true;
 }
 // Next filled slot after the current one. Before the first press, "current" is the slot that matches the
@@ -346,7 +351,7 @@ void report(Time now){
   portENTER_CRITICAL(&rxLock);const uint32_t lost=drops,peer=wrongPeer,len=wrongLength;portEXIT_CRITICAL(&rxLock);
   UsbLine msg{};
   const int n=snprintf(msg.text,sizeof(msg.text),
-    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.5.22 source=%s page=%s brightness=%u knob=%s knob_mv=%ld leds=%s remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu push=%d push_sent=%lu push_dropped=%lu stalk=%lu stalk_blocked=%lu log=%d log_msgs=%lu log_drops=%lu log_fails=%lu\n",
+    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.5.23 source=%s page=%s brightness=%u knob=%s knob_mv=%ld leds=%s remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu push=%d push_sent=%lu push_dropped=%lu stalk=%lu stalk_blocked=%lu log=%d log_msgs=%lu log_drops=%lu log_fails=%lu\n",
     (unsigned long)(boot>>32),(unsigned long)boot,(unsigned long)now,
     state.source==lilygo::Source::Demo?"DEMO":state.source==lilygo::Source::Usb?"USB_REPLAY":!ready?"RADIO_ERROR":"RADIO",
     lilygo::sourceName(state.source),lilygo::pageName(state.controls.page),unsigned(backlight),state.controls.knob?"on":"off",(long)state.shift.mv,
@@ -403,7 +408,7 @@ void setup(){
   pinMode(BUTTON_1,INPUT_PULLUP);pinMode(BUTTON_2,INPUT_PULLUP);
   Serial.setRxBufferSize(8192);Serial.begin(115200);Serial.setTxTimeoutMs(0);
   display.init();display.setRotation(1);display.setSwapBytes(true);display.fillScreen(TFT_BLACK);
-  setBacklight(state.controls.brightness);
+  setBacklight(screenDrive().hw);
   analogSetPinAttenuation(shiftlight::kKnobPin,ADC_11db);
   ledSpi.begin(shiftlight::kClockPin,-1,shiftlight::kDataPin,-1);
   // Keep the radio's internal heap available. The board normally provides 8 MB of OPI PSRAM.
@@ -430,7 +435,7 @@ void loop(){
   lilygo::Controls controls;
   if(remote_server::pending(controls,changeId)) {
     {Hold h;state.controls=controls;shownChange=changeId;}
-    setBacklight(screenLevel());joinScreen=false;nextFrame=now;
+    setBacklight(screenDrive().hw);joinScreen=false;nextFrame=now;
     if(state.controls.leds!=ledMode){
       ledMode=state.controls.leds;demoAt=now;ledAt=0;
       if(ledMode!=lilygo::Leds::Show)ledShown=ledBoard;
@@ -493,11 +498,8 @@ void loop(){
       canvas.rect(0,133,320,20,0x2a0710);
       canvas.text(joinScreen?"WIFI INIT FAILED":kPairConfigured?"RADIO INIT FAILED":"PAIRING REQUIRED",160,147,12,raijin::red,raijin::Center);
     }
-    if(now<toastUntil){   // v0.5.22 stalk feedback
-      raijin::Canvas canvas(framebuffer);
-      canvas.rect(40,66,240,34,0x000000);canvas.rect(40,66,240,1,raijin::white);canvas.rect(40,99,240,1,raijin::white);
-      canvas.text(toast,160,89,14,raijin::white,raijin::Center);
-    }
+    if(now<toastUntil)anime::drawToast(framebuffer,toast);
+    shiftlight::dimFramebuffer(framebuffer,320*170,screenDrive().pxGain);
     display.pushImage(0,0,320,170,framebuffer);
     // v0.5.12: core 0 already pushed every packet, so a frame pushes only what changed without one: the
     // demo drive, a phone setting, a link state change (Stale, Lost), and at least every 250 ms for the

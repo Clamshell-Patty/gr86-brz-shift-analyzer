@@ -34,6 +34,42 @@ inline float knobFraction(float mv) {
 inline uint8_t lcdStep(float x) {
   return uint8_t(2 + int(std::floor(14.f * clamp01(x) + 0.5f)));
 }
+struct LcdDrive {
+  uint8_t hw = 16;        // AW9364 hardware step 1..16
+  uint16_t pxGain = 256;  // RGB565 framebuffer luminance multiplier 32..256 (256 = 100%, no pixel dimming)
+};
+// Perceptual full-range LCD drive for knob position x in [0, 1]:
+// L(x) = 0.125 * 128^x spans 0.125..16.0 in AW9364-step units (128:1 range).
+// x = 0 -> hw = 1, pxGain = 32 (dimmest readable night setting: 12.5% of hardware step 1).
+// x ~ 0.43 -> hw = 1, pxGain = 256 (seamless hand-off to hardware steps 1..16).
+// x = 1 -> hw = 16, pxGain = 256 (100% full brightness).
+inline LcdDrive lcdKnobDrive(float x) {
+  const float c = clamp01(x);
+  const float target = 0.125f * std::pow(128.f, c);
+  LcdDrive d;
+  if (target >= 1.f) {
+    const int step = int(std::floor(target + 0.5f));
+    d.hw = uint8_t(step < 1 ? 1 : step > 16 ? 16 : step);
+    d.pxGain = 256;
+  } else {
+    d.hw = 1;
+    const int gain = int(std::floor(target * 256.f + 0.5f));
+    d.pxGain = uint16_t(gain < 32 ? 32 : gain > 256 ? 256 : gain);
+  }
+  return d;
+}
+// Fast integer RGB565 framebuffer dimming pass; no-op when gain256 >= 256.
+inline void dimFramebuffer(uint16_t* px, size_t n, uint16_t gain256) {
+  if (gain256 >= 256) return;
+  for (size_t i = 0; i < n; ++i) {
+    const uint16_t c = px[i];
+    if (!c) continue;
+    const uint32_t r = (((c >> 11) & 31u) * gain256 + 128u) >> 8;
+    const uint32_t g = (((c >> 5) & 63u) * gain256 + 128u) >> 8;
+    const uint32_t b = ((c & 31u) * gain256 + 128u) >> 8;
+    px[i] = uint16_t((r << 11) | (g << 5) | b);
+  }
+}
 // LED colour scale 0..0.25 for knob position x. The minimum switches the LEDs off.
 inline float ledScale(float x) {
   const float c = clamp01(x);

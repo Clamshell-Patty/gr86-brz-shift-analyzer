@@ -83,7 +83,7 @@ class Brain {
   bool prevClutch = false, sawBrakeInClutch = false, sawBlipWhileBraking = false, lastShiftHeelToe = false;
   Time welcomeUntil = -1, cardUntil = -1, lastSealed = raijin::missingTime, stillSince = -1;
   Time lastNow = raijin::missingTime, clutchReleasedAt = raijin::missingTime;
-  Time blinkUntil = -1, nextBlink = 2000, doubleBlinkAt = -1;
+  Time blinkUntil = -1, nextBlink = -1, doubleBlinkAt = -1;
   uint32_t rng = 0x9e3779b9u;
   uint8_t animKind = AnimNone; Time animStart = 0, animDur = 0;
   float physLat = 0.0f, physLon = 0.0f, velLat = 0.0f, velLon = 0.0f;
@@ -93,9 +93,20 @@ class Brain {
   void startAnim(uint8_t kind, Time now, Time dur) { animKind = kind; animStart = now; animDur = dur; }
 
 public:
+  void reset() {
+    wasFresh = false; wasRevExcited = false;
+    prevClutch = false; sawBrakeInClutch = false; sawBlipWhileBraking = false; lastShiftHeelToe = false;
+    welcomeUntil = -1; cardUntil = -1; lastSealed = raijin::missingTime; stillSince = -1;
+    lastNow = raijin::missingTime; clutchReleasedAt = raijin::missingTime;
+    blinkUntil = -1; nextBlink = -1; doubleBlinkAt = -1;
+    animKind = AnimNone; animStart = 0; animDur = 0;
+    physLat = physLon = velLat = velLon = 0.0f;
+    card = {};
+  }
   void welcome(Time now) { welcomeUntil = now + 3000; startAnim(AnimHop, now, 550); }
   Frame update(const raijin::Screen& s, double fuelL, double airC, double rawLatG = NAN, double rawLongG = NAN) {
     using namespace lilygo_ui::detail;
+    if (lastNow != raijin::missingTime && s.now < lastNow) reset();
     const raijin::View& v = s.view;
     Frame f;
     f.now = s.now;
@@ -235,7 +246,9 @@ public:
     }
 
     // Per-pose blink timer (140 ms every 2.6-5.2 s, with 18% chance of quick double-blink)
-    if (s.now >= nextBlink) {
+    if (nextBlink < 0) {
+      nextBlink = s.now + 2000 + Time(nextRand() % 2000u);
+    } else if (s.now >= nextBlink) {
       blinkUntil = s.now + 140;
       doubleBlinkAt = ((nextRand() % 100u) < 18u) ? (s.now + 250) : -1;
       nextBlink = s.now + 2600 + Time(nextRand() % 2600u);
@@ -706,5 +719,12 @@ inline void draw(uint16_t* px, const Frame& f) {
     if (b[0]) { text(px, 62, 140, fSay, a, kInk, 1); text(px, 62, 157, fSay, b, kInk, 1); }
     else text(px, 62, 149, fSay, a, kInk, 1);
   }
+}
+
+inline void drawToast(uint16_t* px, const char* msg) {
+  if (!msg || !msg[0]) return;
+  draw_detail::roundRect(px, 24, 64, 272, 40, 6, kBg, 240u);
+  draw_detail::roundFrame(px, 24, 64, 272, 40, 6, kAccent);
+  draw_detail::text(px, 160, 89, anime_assets::fSay, msg, kInk, 1);
 }
 }  // namespace anime

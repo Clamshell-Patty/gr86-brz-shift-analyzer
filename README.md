@@ -17,7 +17,19 @@ drivers.
 
 ![Phone dashboard in landscape](docs/images/phone-landscape.png)
 
-## New: Alcy2 anime gauge, live shift lights and cruise stalk control (v0.5.22)
+## New: SL1-20-ReV1 3D-printable shift light housing & LILYGO v0.5.23
+
+- **`SL1-20-ReV1` housing (STEP):** 5-part 3D-printable enclosure for the LILYGO T-Display-S3, 20-LED APA102 shift light strip, 20-channel clear light guide, and brightness potentiometer (`BRT`) — built and road-tested in the car (cruise stalk gauge/preset switching confirmed working on the road). See [mechanical/SL1-20-ReV1](mechanical/SL1-20-ReV1/).
+- **LILYGO v0.5.23 road-test fixes:**
+  - Full-range perceptual LCD brightness curve on the physical knob (`0%` = AW9364 hardware step 1 + 12.5% RGB565 pixel dimming for night driving, ramping smoothly to `100%` = step 16).
+  - Preset change toast now renders the preset name (e.g. `LED P1: Track`).
+  - Fixed Alcy2 starting demo mode with stuck-closed eyes after sitting idle on the bench.
+
+| Front view | Exploded assembly |
+|---|---|
+| ![SL1-20-ReV1 front view](mechanical/SL1-20-ReV1/sl1-20-rev1-front.png) | ![SL1-20-ReV1 exploded view](mechanical/SL1-20-ReV1/sl1-20-rev1-exploded.png) |
+
+## Alcy2 anime gauge, live shift lights and cruise stalk control (v0.5.22)
 
 - **Alcy2** is now the LILYGO's startup page (replaces Alcy1 on the LCD; Alcy1 stays available on the phone):
   15 expressions, per-pose eye blinking, procedural animations, a Paper Mario horizontal spin on heel-and-toe
@@ -97,11 +109,12 @@ No OBD port and no OBD polling: the data comes from frames the car already sends
 | Folder | Contents |
 |---|---|
 | `firmware/gateway` | Receive-only gateway, v0.3.0. Listen-only CAN controller, no transmit queue. |
-| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.5.22: Alcy2 anime gauge as the start page (15 poses, blinking, animations, heel-and-toe spin, 0.4 g G-meter), RS-style tach, updated Overview and Gear pages, live APA102 shift lights (`/leds` with 4 saved presets and brightness knob), cruise stalk control, landscape phone cluster with WebSocket push and `.ZD8` logger (`/logws`), Alcy1 on the phone, and USB replay with a playback slider. The gear stays blank in neutral and between gears, so nothing flashes during shifts. |
+| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.5.23: Alcy2 anime gauge as the start page (15 poses, blinking, animations, heel-and-toe spin, 0.4 g G-meter), RS-style tach, updated Overview and Gear pages, full-range perceptual LCD knob dimming for night driving, live APA102 shift lights (`/leds` with 4 saved presets and brightness knob), cruise stalk control with preset toast display, landscape phone cluster with WebSocket push and `.ZD8` logger (`/logws`), Alcy1 on the phone, and USB replay with a playback slider. The gear stays blank in neutral and between gears, so nothing flashes during shifts. |
 | `firmware/waveshare_dashboard` | Waveshare AMOLED dashboard, v0.3.7: eight swipe pages, microSD recorder with board IMU. Ships silent: voice clips are not included. |
 | `simulator` | **LAB ONLY** LILYGO radio simulator, v0.3.2, for testing displays at a desk. Never connect it to a car. |
 | `tools` | Key generation, recording reader, USB replay panel with a seek slider and shift jumps, [Alcy2 sprites, asset packer and preview](tools/alcy2/), [phone LED settings](tools/phone-leds.html), the [RS-style tach generator](tools/rs_gauge/), passive-CAN source check, and offline HTML tools: Clutch Club, the Alcy1 shift game and a CAN replay viewer. |
 | `electronics` | Circuits you build yourself: the [shift light](electronics/shift-light/) with its breadboard drawing, translator pinout, parts and checks before power. |
+| `mechanical` | 3D-printable enclosures (STEP files and CAD renders): the road-tested [SL1-20-ReV1](mechanical/SL1-20-ReV1/) shift light + LILYGO housing. |
 | `docs` | [CAN signals](docs/can-signals.md), [hardware](docs/hardware.md), guides and analysis. |
 
 ## Getting started

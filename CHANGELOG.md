@@ -2,6 +2,14 @@
 
 What changed in each update, newest first. The firmware versions are in each sketch's first line.
 
+## 2026-12-15: SL1-20-ReV1 shift light housing (STEP) and LILYGO v0.5.23
+
+- **Mechanical (`mechanical/SL1-20-ReV1/`):** released 5-part 3D-printable STEP enclosure for the LILYGO T-Display-S3, 20-LED APA102 shift light strip, 20-channel clear light guide, and brightness potentiometer (`BRT`), plus front/rear/exploded CAD renders. Built and road-tested in the car.
+- **LILYGO display v0.5.23 (road-test fixes):**
+  - Full-range perceptual LCD brightness curve on the physical knob (`0%` = AW9364 hardware step 1 + 12.5% RGB565 pixel dimming for night driving, ramping smoothly to `100%` = step 16).
+  - Fixed blank preset change toast box (`anime::drawToast` renders `LED P<n>: <name>`).
+  - Fixed Alcy2 starting demo mode with stuck-closed eyes after bench idle (`anime::Brain::reset()` + backwards-clock guard).
+
 ## 2026-12-10: LILYGO v0.5.22 — Alcy2 anime gauge, live shift lights, cruise stalk and phone logger
 
 - **Alcy2 anime gauge (new startup page):** replaces Alcy1 on the LILYGO LCD (Alcy1 remains on the phone).
