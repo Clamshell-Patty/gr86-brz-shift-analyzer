@@ -37,13 +37,13 @@ static std::atomic<int> pushCount{0};
 static std::atomic<bool> pushQueued{false};
 static uint32_t pushSent = 0, pushDropped = 0;
 static std::atomic<int64_t> pushedAt{0};   // ms when the last push was queued
-// v0.5.22 LED settings. The board settings and four preset slots live in NVS ("zd8-leds") as their text
+// LED settings. The board settings and four preset slots live in NVS ("zd8-leds") as their text
 // form (led_settings.h). The HTTP task changes them; the display loop picks them up by id.
 static ledcfg::Settings ledBoard = ledcfg::defaults(), ledTry = ledcfg::defaults();
 static uint32_t ledBoardId = 0, ledTryId = 0;
 static char ledPresets[ledcfg::kSlots][ledcfg::kTextMax]{};
 static bool ledStorage = false;
-// v0.5.22 phone data logger: one phone at a time on /logws gets every accepted gateway packet. Core 0 fills
+// phone data logger: one phone at a time on /logws gets every accepted gateway packet. Core 0 fills
 // the ring (logPacket), the HTTP task empties it into binary messages (logWork). The ring never overwrites;
 // a phone that falls behind loses the newest packets and the count travels in every message.
 static portMUX_TYPE logLock = portMUX_INITIALIZER_UNLOCKED;
@@ -63,7 +63,7 @@ inline bool pending(lilygo::Controls& settings, uint32_t& id) {
   return changed;
 }
 
-// v0.5.22 display loop: a cruise stalk press asks for an LCD page the same way the phone does, so the phone
+// display loop: a cruise stalk press asks for an LCD page the same way the phone does, so the phone
 // menu, the saved request and the LCD always agree. The next pending() call applies it.
 inline void requestPage(lilygo::Page page) {
   portENTER_CRITICAL(&lock);
@@ -71,7 +71,7 @@ inline void requestPage(lilygo::Page page) {
   portEXIT_CRITICAL(&lock);
 }
 
-// v0.5.22 cruise stalk: one saved preset slot as settings; false for an empty or unreadable slot.
+// cruise stalk: one saved preset slot as settings; false for an empty or unreadable slot.
 inline bool ledPreset(unsigned slot, ledcfg::Settings& out) {
   if (slot >= ledcfg::kSlots) return false;
   static char text[ledcfg::kTextMax];   // display loop only
@@ -81,7 +81,7 @@ inline bool ledPreset(unsigned slot, ledcfg::Settings& out) {
   return text[0] && ledcfg::decode(text, out);
 }
 
-// v0.5.22 data logger, core 0: keep one accepted packet for the logging phone.
+// data logger, core 0: keep one accepted packet for the logging phone.
 inline void logPacket(uint32_t rxMs, const uint8_t* packet, size_t length) {
   if (logFd.load() < 0) return;
   portENTER_CRITICAL(&logLock);
@@ -234,7 +234,7 @@ inline esp_err_t clusterPage(httpd_req_t* req) {
 // v0.5.9 push route. The page sends a short keep-alive text as soon as the socket opens and then about once
 // a second (it keeps the socket from looking idle to the server's purge); it is read and dropped.
 // v0.5.10: the phone is signed up on its first text. The core 4.0.0 server does not call this handler
-// after the handshake, so the GET
+// after the handshake (measured 2026-12-03: a socket open for 8 s, push=0, push_sent=0), so the GET
 // branch alone never signed anyone up.
 inline bool pushAdd(int fd) {
   for (int f:pushFds) if (f==fd) return true;
@@ -254,7 +254,7 @@ inline esp_err_t ws(httpd_req_t* req) {
   if (result!=ESP_OK) return result;
   return pushAdd(fd)?ESP_OK:ESP_FAIL;
 }
-// v0.5.22 logger route. Like /ws, the phone signs up with its first text (sent on open, then about once a
+// logger route. Like /ws, the phone signs up with its first text (sent on open, then about once a
 // second as a keep-alive). The newest phone replaces an older one; its ring starts empty.
 inline esp_err_t logWs(httpd_req_t* req) {
   const int fd=httpd_req_to_sockfd(req);
@@ -333,7 +333,7 @@ inline esp_err_t control(httpd_req_t* req) {
   requested=next;
   const uint32_t id=++requestedId;
   portEXIT_CRITICAL(&lock);
-  // Keep the knob or slider choice and the slider level across restarts.
+  // keep the knob or slider choice and the slider level for the next start.
   if (!strncmp(body,"knob=",5) || !strncmp(body,"brightness=",11)) {
     Preferences prefs;
     if (prefs.begin("lilygo-remote",false)) {
@@ -434,7 +434,7 @@ inline esp_err_t ledsPost(httpd_req_t* req) {
     requested.leds=lilygo::Leds::Show; ++requestedId;
   }
   portEXIT_CRITICAL(&lock);
-  portENTER_CRITICAL(&lock);   // v0.5.22: the stalk reads the slots from the display loop
+  portENTER_CRITICAL(&lock);   // the stalk reads the slots from the display loop
   if (op==Preset) { strncpy(ledPresets[slot],rest,ledcfg::kTextMax-1); ledPresets[slot][ledcfg::kTextMax-1]=0; }
   else if (op==Clear) ledPresets[slot][0]=0;
   portEXIT_CRITICAL(&lock);
@@ -453,10 +453,15 @@ inline void loadLeds() {
   static char text[ledcfg::kTextMax];
   ledcfg::Settings s;
   if (prefs.isKey("board") && prefs.getString("board",text,sizeof(text)) && ledcfg::decode(text,s)) ledBoard=s;
-  if (!prefs.isKey("init")) {
+  const uint8_t initVer=prefs.getUChar("init",0);
+  if (initVer<1) {
     const ledcfg::Settings first[]={ledcfg::defaults(),ledcfg::streetPreset(),ledcfg::rainbowPreset()};
     for (int i=0;i<3;++i) if (ledcfg::encode(first[i],text,sizeof(text))) { char key[4]={'p',char('0'+i),0}; prefs.putString(key,text); }
-    prefs.putUChar("init",1);
+  }
+  if (initVer<2) {
+    // v0.5.25: one-time seed of Slot 4 (p3) with the Adaptive Fill4k preset (p0..p2 and board untouched).
+    if (ledcfg::encode(ledcfg::adaptivePreset(),text,sizeof(text))) prefs.putString("p3",text);
+    prefs.putUChar("init",2);
   }
   for (unsigned i=0;i<ledcfg::kSlots;++i) {
     char key[4]={'p',char('0'+i),0};
@@ -470,7 +475,7 @@ inline void loadLeds() {
 
 // v0.5.7: send every reply at once. The IDF server writes the headers and the body separately; with
 // Nagle on, the body waited for the phone's delayed ACK, about 40 ms per /api/state on Android
-// Avoid delayed ACKs splitting small JSON headers and body.
+// (measured over ADB 2026-12-03: headers after 6 ms, the 610-byte body 39 ms later).
 inline esp_err_t noDelay(httpd_handle_t, int fd) {
   int on=1;
   setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&on,sizeof(on));
@@ -492,7 +497,7 @@ inline bool begin(uint8_t channel) {
              (unsigned long)esp_random(),(unsigned long)esp_random());
     if (storage) prefs.putString("ap-pass",passphrase);
   }
-  // v0.5.22: the brightness source survives a restart. Without a saved choice the knob sets it.
+  // the brightness source survives a restart. Without a saved choice the knob sets it.
   if (storage && (prefs.isKey("knob") || prefs.isKey("bright"))) {
     const uint8_t bright=prefs.getUChar("bright",0);
     const bool knob=prefs.getBool("knob",true);
@@ -506,9 +511,9 @@ inline bool begin(uint8_t channel) {
   loadLeds();
   if (!WiFi.softAP(network,passphrase,channel,0,2)) return false;
   httpd_config_t config=HTTPD_DEFAULT_CONFIG();
-  config.max_open_sockets=7;   // v0.5.9: Wi-Fi admits 2 phones; each may hold a push socket plus page loads; v0.5.22: + the logger socket
-  config.max_uri_handlers=16;   // fourteen routes since v0.5.22 (LED settings), fifteen since v0.5.22 (/logws); the IDF default is eight
-  config.stack_size=8192;      // v0.5.22: the LED settings parser and NVS writes run on the HTTP task (IDF default 4096)
+  config.max_open_sockets=7;   // v0.5.9: Wi-Fi admits 2 phones; each may hold a push socket plus page loads; + the logger socket
+  config.max_uri_handlers=16;   // fourteen routes since (LED settings), fifteen since (/logws); the IDF default is eight
+  config.stack_size=8192;      // the LED settings parser and NVS writes run on the HTTP task (IDF default 4096)
   config.lru_purge_enable=true;
   config.recv_wait_timeout=2;
   config.send_wait_timeout=2;

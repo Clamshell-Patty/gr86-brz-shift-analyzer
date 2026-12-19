@@ -1,4 +1,4 @@
-// ZD8 LILYGO display v0.5.22, 2026-12-10, Alcy2 start page (blinking, animations, heel-and-toe spin, 0.4 g G-meter), live APA102 shift lights (/leds), Overview layout, cruise stalk control, phone .ZD8 logger, two-core WebSocket cluster. Standard 1.9-inch LILYGO T-Display-S3.
+// ZD8 LILYGO display v0.5.25, 2026-12-19, Alcy2 start page (random-angle boot splash, blinking, animations, heel-and-toe spin, 0.4 g G-meter, ABS/TC boxes), EyeSight BRAKE overlay, live APA102 shift lights (startup animation, Fill4k, Adaptive Downshift, ABS/TC), slosh-rejected fuel model, Overview layout, cruise stalk control, phone .ZD8 logger with event flags, two-core WebSocket cluster.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_timer.h>
@@ -42,8 +42,8 @@ uint16_t* framebuffer=nullptr;
 raijin::Model model;
 raijin::Receiver receiver;
 raijin::Playback playback;
-// The held BUTTON_2 demo is the anime gauge's demo drive (anime_demo.h), shown on Alcy2
-// (the Raijin page slot); the RAIJIN scenarios stay in the source for host tests.
+// the held BUTTON_2 demo is the anime gauge's demo drive (anime_demo.h), shown on Alcy2 (
+// the Raijin page slot); the RAIJIN scenarios stay in the source for the host tests but no button starts them now.
 anime::DemoDrive drive;
 anime::Brain brain;
 lilygo::Page pageBeforeDemo=lilygo::Page::Raijin;
@@ -67,7 +67,7 @@ bool switched=false,advanced=false;
 // v0.5.11: the model, receiver, replay, playback and state are shared by the two cores. Every use holds
 // dataLock, briefly: the drawing loop copies the screen under it and draws from the copy.
 SemaphoreHandle_t dataLock=nullptr;
-// v0.5.22 cruise stalk: a pull held 2 s sets this word and restarts; it survives the software reset, so the
+// cruise stalk: a pull held 2 s sets this word and restarts; it survives the software reset, so the
 // next boot starts on Overview with shift light preset 1. A power-up starts on the saved board settings.
 constexpr uint32_t kStalkResetMagic=0x5354524cU;   // "STRL"
 RTC_NOINIT_ATTR uint32_t stalkReset;
@@ -84,9 +84,11 @@ SPIClass ledSpi(FSPI);
 shiftlight::Knob knob;
 Time knobAt=0,ledAt=0,demoAt=0;
 lilygo::Leds ledMode=lilygo::Leds::Live;
-// v0.5.22: the saved settings drive Live; Show runs the function demo with the settings the phone tried.
+// the saved settings drive Live; Show runs the function demo with the settings the phone tried.
 ledcfg::Settings ledBoard=ledcfg::defaults(),ledShown=ledcfg::defaults();
 uint32_t ledBoardSeen=0,ledTrySeen=0;
+bool bootAnimActive=false;
+Time bootAnimStart=0;
 const ledcfg::Settings& ledActive(){return ledMode==lilygo::Leds::Show?ledShown:ledBoard;}
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -125,7 +127,7 @@ bool take(const Incoming& item){
     if(!receiver.accept(model,p,item.rx,lost!=consumedDrops))return false;
     consumedDrops=lost;++packets;frames+=p.count;
   }
-  remote_server::logPacket(uint32_t(item.rx),data,bytes);   // v0.5.22 phone data logger (no-op without a phone)
+  remote_server::logPacket(uint32_t(item.rx),data,bytes);   // phone data logger (no-op without a phone)
   if(Serial){
     UsbLine l{};l.text[0]='P';l.text[1]=' ';constexpr char hex[]="0123456789abcdef";
     for(size_t i=0;i<bytes;++i){l.text[2+2*i]=hex[data[i]>>4];l.text[3+2*i]=hex[data[i]&15];}
@@ -230,13 +232,37 @@ ledcfg::Inputs ledInputs(Time now){
   if(v.link!=raijin::Link::Live&&v.link!=raijin::Link::Loss&&v.link!=raijin::Link::Stale)return in;
   in.rpm=std::isfinite(v.rpm)?float(v.rpm):NAN;
   in.oilC=std::isfinite(v.oil)?float(v.oil):NAN;
-  const auto turns=receiver.turns(state.source==lilygo::Source::Usb?replay.viewTime(now):now);
+  const Time viewAt=state.source==lilygo::Source::Usb?replay.viewTime(now):now;
+  const auto turns=receiver.turns(viewAt);
   in.turnL=turns.left;in.turnR=turns.right;
-  // ABS and VSC intervention are not decoded yet (docs/can-signals.md): those LEDs light only in the demos.
+  if(state.source!=lilygo::Source::Demo){
+    in.abs=receiver.absActive(viewAt);
+    in.vsc=receiver.tcActive(viewAt);
+  }
+  if(v.gear>='1'&&v.gear<='6'){
+    in.gear=uint8_t(v.gear-'0');
+    if(in.gear>=2&&std::isfinite(v.speed))in.downRpm=float(raijin::target(v.speed,int(in.gear)-1));
+  }
   return in;
 }
+zd8::fuel::SavedState loadFuelNvs(){
+  zd8::fuel::SavedState s{};
+  Preferences prefs;
+  if(prefs.begin("zd8-fuel",true)){
+    if(prefs.getBytesLength("state")==sizeof(s))prefs.getBytes("state",&s,sizeof(s));
+    prefs.end();
+  }
+  return s;
+}
+void saveFuelNvs(const zd8::fuel::SavedState& s){
+  Preferences prefs;
+  if(prefs.begin("zd8-fuel",false)){
+    prefs.putBytes("state",&s,sizeof(s));
+    prefs.end();
+  }
+}
 // Knob every 20 ms. LEDs every 20 ms in every mode; when off, the all-off frame clears within 20 ms any colours
-// a strip shows when it is plugged in after the display or picks up from a glitch (v0.5.22; was every 500 ms).
+// a strip shows when it is plugged in after the display or picks up from a glitch (; was every 500 ms).
 void shiftLight(Time now){
   if(now-knobAt>=Time(shiftlight::kSampleMs)){
     const float dt=knobAt?float(now-knobAt):float(shiftlight::kSampleMs);
@@ -259,7 +285,10 @@ void shiftLight(Time now){
   const uint32_t t=uint32_t(now-demoAt);
   if(ledMode==lilygo::Leds::Demo)step=shiftlight::demo(t,px,ledBoard.count);   // v0.5.4 bench test
   else if(ledMode==lilygo::Leds::Show)step=ledcfg::show(ledShown,t,px);
-  else if(ledMode==lilygo::Leds::Live){ledcfg::render(ledBoard,ledInputs(now),uint32_t(now),px);step="live";}
+  else if(ledMode==lilygo::Leds::Live){
+    if(bootAnimActive&&now>=bootAnimStart&&ledcfg::renderBoot(uint32_t(now-bootAnimStart),ledBoard.count,px))step="boot";
+    else{bootAnimActive=false;ledcfg::render(ledBoard,ledInputs(now),uint32_t(now),px);step="live";}
+  }
   float scale;
   {Hold h;state.shift.step=step;scale=state.shift.led;}
   for(auto& p:px)p=shiftlight::scaled(p,scale);
@@ -274,7 +303,7 @@ void buttons(Time now){
       {
         Hold h;
         const bool toDemo=state.source==lilygo::Source::Gateway;
-        // v0.5.22: the demo drive opens on Alcy2 (the Raijin slot since v0.5.22); leaving it returns to the page before.
+        // the demo drive opens on Alcy2 (the Raijin slot since ); leaving it returns to the page before.
         if(toDemo)pageBeforeDemo=state.controls.page;
         show=toDemo?lilygo::Page::Raijin:pageBeforeDemo;
         selectSource(toDemo?lilygo::Source::Demo:lilygo::Source::Gateway,now);
@@ -287,15 +316,15 @@ void buttons(Time now){
     if(!advanced&&now-nextSince>=40){
       advanced=true;
       Hold h;
-      if(state.source==lilygo::Source::Demo){drive.start(model,drive.chapter()+1);brain.reset();}   // v0.5.22: next chapter of the drive
+      if(state.source==lilygo::Source::Demo){drive.start(model,drive.chapter()+1);brain.reset();}   // next chapter of the drive
       else joinScreen=!joinScreen;
       nextFrame=now;
     }
   }else{nextSince=-1;advanced=false;}
 }
-// Cruise stalk control: up cycles saved shift light presets (skipping empty slots), down cycles LCD pages,
-// and a 2 s pull restarts the display with preset 1. The side button is never used (it switches
-// cruise on), and stalk_control.h counts presses only while the car reports cruise main is off. Only live
+// cruise stalk
+// Up cycles shift light presets (skipping empty), down cycles LCD pages, pull held 2 s restarts with preset 1. The side button is never used (it switches
+// cruise on), and stalk_control.h counts presses only while the car says cruise main is off. Only live
 // gateway data counts: presses in a USB replay or the demo are dropped. A preset chosen here is not saved.
 void showToast(const char* text,Time now){std::snprintf(toast,sizeof(toast),"%s",text);toastUntil=now+1500;nextFrame=now;}
 bool usePreset(unsigned slot,Time now){
@@ -351,7 +380,7 @@ void report(Time now){
   portENTER_CRITICAL(&rxLock);const uint32_t lost=drops,peer=wrongPeer,len=wrongLength;portEXIT_CRITICAL(&rxLock);
   UsbLine msg{};
   const int n=snprintf(msg.text,sizeof(msg.text),
-    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.5.23 source=%s page=%s brightness=%u knob=%s knob_mv=%ld leds=%s remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu push=%d push_sent=%lu push_dropped=%lu stalk=%lu stalk_blocked=%lu log=%d log_msgs=%lu log_drops=%lu log_fails=%lu\n",
+    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.5.25 source=%s page=%s brightness=%u knob=%s knob_mv=%ld leds=%s remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu push=%d push_sent=%lu push_dropped=%lu stalk=%lu stalk_blocked=%lu log=%d log_msgs=%lu log_drops=%lu log_fails=%lu\n",
     (unsigned long)(boot>>32),(unsigned long)boot,(unsigned long)now,
     state.source==lilygo::Source::Demo?"DEMO":state.source==lilygo::Source::Usb?"USB_REPLAY":!ready?"RADIO_ERROR":"RADIO",
     lilygo::sourceName(state.source),lilygo::pageName(state.controls.page),unsigned(backlight),state.controls.knob?"on":"off",(long)state.shift.mv,
@@ -372,6 +401,7 @@ void publishNow(){
   model.refresh(usbSource?replay.modelTime(now):now,viewAt);
   state.view=model.screen.view;
   state.fuelPercent=receiver.fuelPercent(viewAt);
+  state.fuel=receiver.fuelView();
   remote_server::publish(state,shownChange,receiver.readings,model.screen,viewAt,now);
 }
 // v0.5.11 core 0 task, beside the radio: it wakes the moment a gateway packet is queued, puts it in the
@@ -402,7 +432,7 @@ void dataTask(void*){
 }
 }
 void setup(){
-  applyPresetOne=esp_reset_reason()==ESP_RST_SW&&stalkReset==kStalkResetMagic;   // v0.5.22
+  applyPresetOne=esp_reset_reason()==ESP_RST_SW&&stalkReset==kStalkResetMagic;   // 
   stalkReset=0;
   pinMode(LCD_POWER_ON,OUTPUT);digitalWrite(LCD_POWER_ON,HIGH);
   pinMode(BUTTON_1,INPUT_PULLUP);pinMode(BUTTON_2,INPUT_PULLUP);
@@ -421,7 +451,19 @@ void setup(){
   if(incoming&&kPairConfigured)ready=begin_radio(false)&&cipher.begin(kBroadcastKey)&&esp_now_register_recv_cb(onReceive)==ESP_OK;
   // About 1 MB of PSRAM for the tach masks; on failure the Tach page says so and the other pages still work.
   if(tachPage.begin(tachAlloc,heap_caps_free))tachPage.welcome(clockMs());
+  receiver.beginFuel(loadFuelNvs(),true);
   remote_server::begin(kRadioChannel);
+  {
+    ledcfg::Settings board,trial;
+    uint32_t boardId=0,tryId=0;
+    remote_server::ledSettings(board,boardId,trial,tryId);
+    if(boardId){ledBoard=board;ledShown=board;ledBoardSeen=boardId;}
+    if(ledBoard.bootAnim){
+      bootAnimStart=clockMs();
+      bootAnimActive=true;
+      brain.startBoot(bootAnimStart,uint32_t(boot));
+    }
+  }
   nextFrame=clockMs();
   xTaskCreatePinnedToCore(dataTask,"zd8-data",8192,nullptr,5,nullptr,0);
 }
@@ -442,13 +484,13 @@ void loop(){
     }
   }
   {
-    // v0.5.22: settings saved or tried on the phone page.
+    // settings saved or tried on the phone page.
     static ledcfg::Settings board,trial;
     uint32_t boardId,tryId;
     remote_server::ledSettings(board,boardId,trial,tryId);
     if(boardId!=ledBoardSeen){ledBoardSeen=boardId;ledBoard=board;if(ledMode!=lilygo::Leds::Show)ledShown=board;ledAt=0;}
     if(tryId!=ledTrySeen){ledTrySeen=tryId;ledShown=trial;demoAt=now;ledAt=0;}
-    if(applyPresetOne&&ledBoardSeen){applyPresetOne=false;usePreset(0,now);}   // v0.5.22: after a stalk restart
+    if(applyPresetOne&&ledBoardSeen){applyPresetOne=false;usePreset(0,now);}   // after a stalk restart
   }
   if(redraw.exchange(false))nextFrame=now;
   shiftLight(now);
@@ -457,12 +499,14 @@ void loop(){
     if(due>1)lateDraws+=due-1;
     // Tick the model and copy the screen under the lock; draw from the copy, so core 0 never waits for a draw.
     static raijin::Screen screen;
-    static lilygo_ui::DashExtras dash;        // v0.5.22 Overview: fuel, air, phone, shift assistant
+    static lilygo_ui::DashExtras dash;        // Overview: fuel, air, phone, shift assistant
     static lilygo_ui::ShiftAssist assist;
     static Time phoneAt=-1000; static bool phone=false;
     lilygo::Source source;
     lilygo::Page page;
     double latG=NAN,longG=NAN;
+    bool absOn=false,tcOn=false,brakeAlert=false,doFuelSave=false;
+    zd8::fuel::SavedState fuelToSave{};
     {
       Hold h;
       now=clockMs();
@@ -477,17 +521,24 @@ void loop(){
       state.view=model.screen.view;
       const Time viewAt=source==lilygo::Source::Usb?replay.viewTime(now):now;
       state.fuelPercent=receiver.fuelPercent(viewAt);
-      dash.fuelL=std::isfinite(state.fuelPercent.value)?state.fuelPercent.value*0.5:NAN;   // 50 L tank, as the phone
+      state.fuel=receiver.fuelView();
+      if(source!=lilygo::Source::Demo)doFuelSave=receiver.consumeFuelSave(fuelToSave);
+      dash.fuelL=state.fuel.remainingValid?double(state.fuel.remainingL)
+                :(std::isfinite(state.fuelPercent.value)?state.fuelPercent.value*0.5:NAN);   // v0.5.25 slosh-rejected fuel model
       dash.airC=receiver.airC(viewAt).value;
-      if(source==lilygo::Source::Demo){dash.fuelL=drive.fuelL();dash.airC=drive.airC();latG=drive.latG();longG=drive.longG();}   // v0.5.22
-      else{latG=receiver.latG(viewAt);longG=receiver.longG(viewAt);}
+      if(source==lilygo::Source::Demo){dash.fuelL=drive.fuelL();dash.airC=drive.airC();latG=drive.latG();longG=drive.longG();}   // 
+      else{
+        latG=receiver.latG(viewAt);longG=receiver.longG(viewAt);
+        absOn=receiver.absActive(viewAt);tcOn=receiver.tcActive(viewAt);brakeAlert=receiver.eyesightBrake(viewAt);
+      }
     }
+    if(doFuelSave)saveFuelNvs(fuelToSave);
     if(now-phoneAt>=1000){phoneAt=now;phone=remote_server::running&&WiFi.softAPgetStationNum()>0;}
     dash.phone=phone;
     assist.update(screen,dash);
     nextFrame+=Time(due)*50;
     if(joinScreen && remote_server::running)lilygo_ui::drawJoin(framebuffer,remote_server::network,remote_server::passphrase);
-    else if(page==lilygo::Page::Raijin)anime::draw(framebuffer,brain.update(screen,dash.fuelL,dash.airC,latG,longG));   // v0.5.22: Alcy2 replaces the Alcy1 game
+    else if(page==lilygo::Page::Raijin)anime::draw(framebuffer,brain.update(screen,dash.fuelL,dash.airC,latG,longG,absOn,tcOn));   // Alcy2 + ABS/TC boxes
     else if(page==lilygo::Page::Tach){
       tachPage.draw(framebuffer,tachInput(screen.view),now);
       if(!tachPage.ready()){raijin::Canvas canvas(framebuffer);canvas.text("TACH: NOT ENOUGH MEMORY",160,90,12,raijin::red,raijin::Center);}
@@ -499,6 +550,7 @@ void loop(){
       canvas.text(joinScreen?"WIFI INIT FAILED":kPairConfigured?"RADIO INIT FAILED":"PAIRING REQUIRED",160,147,12,raijin::red,raijin::Center);
     }
     if(now<toastUntil)anime::drawToast(framebuffer,toast);
+    if(brakeAlert)anime::drawBrakeAlert(framebuffer);
     shiftlight::dimFramebuffer(framebuffer,320*170,screenDrive().pxGain);
     display.pushImage(0,0,320,170,framebuffer);
     // v0.5.12: core 0 already pushed every packet, so a frame pushes only what changed without one: the

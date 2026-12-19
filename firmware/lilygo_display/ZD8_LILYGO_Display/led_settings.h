@@ -1,5 +1,5 @@
 #pragma once
-// Shift light LED settings (v0.5.22): what each LED does, the shift light steps and colours,
+// Shift light LED settings (v0.5.25): what each LED does, the shift light steps and colours,
 // the RPM points, brightness and four presets. Port of tools/phone-leds.html; same model,
 // same frames. Pure code: the LILYGO sketch stores the text form in NVS and sends the frames over SPI.
 #include <cmath>
@@ -12,7 +12,7 @@
 namespace ledcfg {
 using shiftlight::Rgb;
 
-constexpr unsigned kMax = 20;       // maximum LEDs a setting can describe
+constexpr unsigned kMax = 20;       // LEDs a setting can describe
 constexpr unsigned kBands = 8;      // colour bands in lighting order
 constexpr unsigned kSlots = 4;      // presets kept on the board
 constexpr unsigned kNameMax = 16;
@@ -22,6 +22,7 @@ enum class Fn : uint8_t { Off, Shift, Abs, Vsc, TurnL, TurnR };
 enum class Dir : uint8_t { Ltr, Rtl, Out, In };
 enum class Curve : uint8_t { Linear, Square, Cube };
 enum class Kind : uint8_t { None, Rgb, Rainbow };
+enum class Style : uint8_t { Prog, Fill4k };
 
 struct Colour {
   Kind kind = Kind::None;
@@ -58,6 +59,11 @@ struct Settings {
   uint16_t coldFlashRpm = 4500, coldStepRpm = 150;
   uint8_t ratio = 25;                 // LED brightness at full knob, percent of full colour
   Curve curve = Curve::Square;
+  Style style = Style::Prog;          // v0.5.25: Prog (bands) or Fill4k (fill 1-by-1 to fillEndRpm then full-bar colour climb)
+  uint16_t fillEndRpm = 4000;
+  bool adaptive = false;              // v0.5.25: downshift-RPM colour override in gears 2..6 (never affects flash)
+  uint16_t downWarnRpm = 5500, downLimitRpm = 6500;
+  bool bootAnim = true;               // v0.5.25: power-on startup animation (shift light + Alcy2 boot splash)
 };
 
 // 20 LEDs: turn, ABS, gap, 14 shift, gap, VSC, turn. Fewer than 8: all shift.
@@ -74,10 +80,10 @@ inline void standardLayout(Settings& s, unsigned n) {
 inline Settings defaults() {
   Settings s;
   standardLayout(s, 20);
-  s.turn = Colour::hex(0x00FF00); s.abs = Colour::hex(0x2E7BFF); s.vsc = Colour::hex(0xFFB000);
+  s.turn = Colour::hex(0x00FF00); s.abs = Colour::hex(0x0000FF); s.vsc = Colour::hex(0xFF8000);
   s.bandCount = 3;
-  s.bands[0] = {6, Colour::hex(0x00FF00)}; s.bands[1] = {6, Colour::hex(0xFFD500)}; s.bands[2] = {2, Colour::hex(0xE0323C)};
-  s.flashA = Colour::hex(0xA64DFF); s.flashB = Colour::hex(0xFFFFFF);
+  s.bands[0] = {6, Colour::hex(0x00FF00)}; s.bands[1] = {6, Colour::hex(0xFFFF00)}; s.bands[2] = {2, Colour::hex(0xFF0000)};
+  s.flashA = Colour::hex(0xFF00FF); s.flashB = Colour::hex(0xFFFFFF);
   return s;
 }
 inline Settings streetPreset() {
@@ -86,8 +92,8 @@ inline Settings streetPreset() {
   for (unsigned i = 0; i < 20; ++i) s.fn[i] = Fn::Shift;
   s.fn[0] = Fn::TurnL; s.fn[19] = Fn::TurnR;
   s.dir = Dir::Ltr; s.group = 1; s.bandCount = 3;
-  s.bands[0] = {12, Colour::hex(0x00FF00)}; s.bands[1] = {4, Colour::hex(0xFFD500)}; s.bands[2] = {2, Colour::hex(0xE0323C)};
-  s.flashA = Colour::hex(0xE0323C); s.flashB = Colour{}; s.flashHz = 4;
+  s.bands[0] = {12, Colour::hex(0x00FF00)}; s.bands[1] = {4, Colour::hex(0xFFFF00)}; s.bands[2] = {2, Colour::hex(0xFF0000)};
+  s.flashA = Colour::hex(0xFF0000); s.flashB = Colour{}; s.flashHz = 4;
   s.stepRpm = 100; s.ratio = 15;
   return s;
 }
@@ -96,6 +102,14 @@ inline Settings rainbowPreset() {
   setText(s.name, "Rainbow");
   s.dir = Dir::In; s.bandCount = 1; s.bands[0] = {14, Colour::rainbow()};
   s.flashA = Colour::rainbow(); s.flashB = Colour::hex(0xFFFFFF);
+  return s;
+}
+inline Settings adaptivePreset() {
+  Settings s = defaults();
+  setText(s.name, "Adaptive");
+  s.dir = Dir::Ltr; s.group = 1;
+  s.style = Style::Fill4k; s.fillEndRpm = 4000;
+  s.adaptive = true; s.downWarnRpm = 5500; s.downLimitRpm = 6500;
   return s;
 }
 
@@ -127,9 +141,22 @@ inline Steps steps(const Settings& c) {
   r.leds = n;
   return r;
 }
-// The RPM where step k lights: the last step one interval below the flash RPM.
+// The RPM where step k lights: progressive counts down from flash, Fill4k fills 1500..fillEndRpm.
+inline int32_t fillEndAt(const Settings& c, bool cold) {
+  const int32_t flash = cold ? c.coldFlashRpm : c.flashRpm;
+  int32_t end = int32_t(c.fillEndRpm);
+  if (end > flash - 200) end = flash - 200;
+  if (end < 1500) end = 1500;
+  return end;
+}
 inline int32_t stepRpm(const Settings& c, bool cold, unsigned k, unsigned stepCount) {
   const int32_t flash = cold ? c.coldFlashRpm : c.flashRpm, step = cold ? c.coldStepRpm : c.stepRpm;
+  if (c.style == Style::Fill4k) {
+    const int32_t end = fillEndAt(c, cold);
+    const int32_t start = end < 1500 ? end : 1500;
+    if (stepCount <= 1) return end;
+    return start + int32_t((int64_t(end - start) * int64_t(k)) / int64_t(stepCount - 1));
+  }
   return flash - int32_t(stepCount - k) * step;
 }
 // Cold points while the oil is below the target; with no oil reading, cold (the lower, safer limit).
@@ -155,9 +182,15 @@ inline bool resolve(const Colour& c, unsigned i, unsigned n, uint32_t t, Rgb& ou
 struct Inputs {
   float rpm = NAN, oilC = NAN;   // NAN when there is no fresh reading
   bool turnL = false, turnR = false, abs = false, vsc = false;
+  uint8_t gear = 0;              // 1..6 when known; 0 otherwise (neutral/clutch/unknown)
+  float downRpm = NAN;           // predicted RPM in gear - 1 for gears 2..6
 };
 // Indicator functions: constant, or flashing at their own rate while active.
 inline bool flashOn(uint8_t hz10, uint32_t t) { return !hz10 || (uint64_t(t) * hz10 / 5000) % 2 == 0; }
+inline Colour bandSlot(const Settings& c, unsigned idx) {
+  if (!c.bandCount) return idx == 0 ? Colour::hex(0x00FF00) : idx == 1 ? Colour::hex(0xFFFF00) : Colour::hex(0xFF0000);
+  return c.bands[idx < c.bandCount ? idx : c.bandCount - 1].c;
+}
 
 // Fills px[0..kMax) at full colour for time t (ms); LEDs past count stay off. The caller scales it.
 inline void render(const Settings& c, const Inputs& in, uint32_t t, Rgb* px) {
@@ -170,6 +203,25 @@ inline void render(const Settings& c, const Inputs& in, uint32_t t, Rgb* px) {
     unsigned lit = 0;
     for (unsigned k = 0; k < st.count; ++k) if (in.rpm >= float(stepRpm(c, cd, k, st.count))) ++lit;
     const bool phaseA = !c.flashHz || (uint64_t(t) * c.flashHz / 500) % 2 == 0;
+    // Uniform override colour for adaptive downshift (gears 2..6) or Fill4k colour climb (never affects flash).
+    bool useUniform = false;
+    Colour uniformCol{};
+    if (!atFlash) {
+      if (c.adaptive && in.gear >= 2 && in.gear <= 6 && std::isfinite(in.downRpm)) {
+        useUniform = true;
+        uniformCol = in.downRpm < float(c.downWarnRpm) ? bandSlot(c, 0)
+                   : in.downRpm <= float(c.downLimitRpm) ? bandSlot(c, 1) : bandSlot(c, 2);
+      } else if (c.style == Style::Fill4k) {
+        useUniform = true;
+        const int32_t end = fillEndAt(c, cd);
+        if (in.rpm < float(end)) uniformCol = bandSlot(c, 0);
+        else {
+          const float span = float(flash > end ? flash - end : 1);
+          const float frac = (in.rpm - float(end)) / span;
+          uniformCol = frac < (1.f / 3.f) ? bandSlot(c, 0) : frac < (2.f / 3.f) ? bandSlot(c, 1) : bandSlot(c, 2);
+        }
+      }
+    }
     // band colour of each shift LED, counted in lighting order
     unsigned k = 0, step = 0;
     for (unsigned j = 0; j < st.leds; ++j) {
@@ -177,9 +229,12 @@ inline void render(const Settings& c, const Inputs& in, uint32_t t, Rgb* px) {
       const unsigned i = st.order[j];
       if (atFlash) col[i] = phaseA ? c.flashA : c.flashB;
       else if (step < lit) {
-        Colour b = c.bandCount ? c.bands[c.bandCount - 1].c : Colour::hex(0xFFFFFF);
-        unsigned acc = 0;
-        for (unsigned q = 0; q < c.bandCount; ++q) { acc += c.bands[q].n; if (k < acc) { b = c.bands[q].c; break; } }
+        Colour b = uniformCol;
+        if (!useUniform) {
+          b = c.bandCount ? c.bands[c.bandCount - 1].c : Colour::hex(0xFFFFFF);
+          unsigned acc = 0;
+          for (unsigned q = 0; q < c.bandCount; ++q) { acc += c.bands[q].n; if (k < acc) { b = c.bands[q].c; break; } }
+        }
         col[i] = c.own[i].kind != Kind::None ? c.own[i] : b;
       }
       ++k;
@@ -256,6 +311,124 @@ inline const char* show(const Settings& c, uint32_t t, Rgb* px) {
   return partName(part);
 }
 
+// ---------- power-on startup animation (v0.5.25): 1-by-1 Stack -> Impact Red ----------
+// 0..780 ms:    Two crisp yellow-amber dynamic sweeps (center -> edges)
+// 780..1150:    Blank pause
+// 1150..2610:   10 accelerating 1-by-1 single-LED pairs (1 L + 1 R) at medium white (~38%) stacking center->out
+// 2610..3010:   Single 100% white L+R pair races inward (edges -> middle)
+// 3010..3450:   Zero delay on impact -> explodes straight outward (middle -> edges) in 100% PURE RED
+// 3450..3610:   Full-red brief hold
+// 3610..4050:   Smooth quadratic dim-off to black
+constexpr uint32_t kBootAnimMs = 4050;
+
+inline bool renderBoot(uint32_t t, unsigned count, Rgb* px) {
+  for (unsigned i = 0; i < kMax; ++i) px[i] = Rgb{};
+  if (t >= kBootAnimMs) return false;
+  const unsigned n = count < 1 ? 1 : (count > kMax ? kMax : count);
+  const unsigned half = (n + 1) / 2;
+  auto clamp01 = [](float x) { return x < 0.f ? 0.f : (x > 1.f ? 1.f : x); };
+  auto scaleC = [](Rgb c, float k) {
+    return Rgb{uint8_t(std::lround(c.r * k)), uint8_t(std::lround(c.g * k)), uint8_t(std::lround(c.b * k))};
+  };
+  auto mixC = [](Rgb a, Rgb b, float u) {
+    return Rgb{
+      uint8_t(std::lround(a.r + (b.r - a.r) * u)),
+      uint8_t(std::lround(a.g + (b.g - a.g) * u)),
+      uint8_t(std::lround(a.b + (b.b - a.b) * u))
+    };
+  };
+  auto setSym = [&](unsigned s, Rgb col) {
+    if (s < half) {
+      px[s] = col;
+      px[n - 1 - s] = col;
+    }
+  };
+  const Rgb amber{255, 145, 0}, medW{96, 96, 96}, fullW{255, 255, 255}, fullR{255, 0, 0};
+
+  if (t < 780) {
+    int32_t lt = -1;
+    if (t < 280) lt = int32_t(t);
+    else if (t >= 500) lt = int32_t(t - 500);
+    if (lt >= 0) {
+      const float sweepU = clamp01(float(lt) / 150.f);
+      const float fadeOut = lt > 220 ? clamp01(1.f - float(lt - 220) / 60.f) : 1.f;
+      const float denom = half > 1 ? float(half - 1) : 1.f;
+      for (unsigned s = 0; s < half; ++s) {
+        const float fromCenter = float(half - 1 - s) / denom;
+        if (fromCenter <= sweepU) {
+          const float edge = clamp01((sweepU - fromCenter) * 8.f + 0.35f);
+          setSym(s, scaleC(amber, edge * fadeOut));
+        }
+      }
+    }
+    return true;
+  }
+  if (t < 1150) return true;
+
+  const uint32_t dt = t - 1150;
+  if (dt < 1460) {
+    static const uint16_t kDurs[10] = {250, 215, 185, 160, 138, 120, 102, 88, 74, 62};
+    static const uint16_t kStarts[10] = {0, 250, 465, 650, 810, 948, 1068, 1170, 1258, 1332};
+    const unsigned stepsN = half;
+    for (unsigned b = 0; b < stepsN; ++b) {
+      const uint32_t st = uint32_t(kStarts[b]) * 1394u / (stepsN == 10 ? 1394u : uint32_t(kStarts[stepsN - 1] + kDurs[stepsN - 1]));
+      const uint32_t du = uint32_t(kDurs[b]) * 1394u / (stepsN == 10 ? 1394u : uint32_t(kStarts[stepsN - 1] + kDurs[stepsN - 1]));
+      const unsigned targetS = half - 1 - b;
+      if (dt >= st + du) {
+        setSym(targetS, medW);
+      } else if (dt >= st && du > 0) {
+        const float u = float(dt - st) / float(du);
+        const float eased = u * u * (3.f - 2.f * u);
+        const float pos = -0.5f + eased * (float(targetS) + 0.5f);
+        for (unsigned s = 0; s <= targetS; ++s) {
+          const float d = std::fabs(float(s) - pos);
+          if (d < 0.85f) {
+            const float k = clamp01(1.f - d / 0.85f);
+            const Rgb cur = px[s];
+            const Rgb cand = scaleC(medW, k);
+            setSym(s, Rgb{cur.r > cand.r ? cur.r : cand.r,
+                          cur.g > cand.g ? cur.g : cand.g,
+                          cur.b > cand.b ? cur.b : cand.b});
+          }
+        }
+      }
+    }
+    return true;
+  }
+  if (dt < 1860) {
+    for (unsigned s = 0; s < half; ++s) setSym(s, medW);
+    const float u = float(dt - 1460) / 400.f;
+    const float eased = u < 0.5f ? 2.f * u * u : 1.f - std::pow(-2.f * u + 2.f, 2.f) * 0.5f;
+    const float head = eased * float(half > 1 ? half - 1 : 0);
+    for (unsigned s = 0; s < half; ++s) {
+      const float d = std::fabs(float(s) - head);
+      if (d < 0.95f) setSym(s, mixC(medW, fullW, clamp01(1.f - d / 0.95f)));
+    }
+    return true;
+  }
+  if (dt < 2300) {
+    const float u = float(dt - 1860) / 440.f;
+    const float eased = 1.f - std::pow(1.f - u, 2.2f);
+    const float radius = eased * (float(half) + 0.2f);
+    for (unsigned s = 0; s < half; ++s) {
+      const float distFromMid = float(half - 1 - s);
+      if (distFromMid <= radius - 0.8f) setSym(s, fullR);
+      else if (distFromMid <= radius + 0.6f) setSym(s, mixC(medW, fullR, clamp01((radius + 0.6f - distFromMid) / 1.4f)));
+      else setSym(s, medW);
+    }
+    return true;
+  }
+  if (dt < 2460) {
+    for (unsigned s = 0; s < half; ++s) setSym(s, fullR);
+    return true;
+  }
+  const float u = clamp01(float(dt - 2460) / 440.f);
+  const float k = std::pow(1.f - u, 1.8f);
+  const Rgb col = scaleC(fullR, k);
+  for (unsigned s = 0; s < half; ++s) setSym(s, col);
+  return true;
+}
+
 // ---------- text form: one line, stored in NVS and sent by the phone page ----------
 // v=1&name=Track&n=20&fn=LA0SSSSSSSSSSSSSS0VR&own=,,,...&turn=00FF00&abs=2E7BFF&vsc=FFB000&hz=15,0,30
 // &dir=out&group=2&bands=6:00FF00,6:FFD500,2:E0323C&fa=A64DFF&fb=FFFFFF&fhz=8&rpm=7000,250&oil=1,80
@@ -264,6 +437,7 @@ inline const char* show(const Settings& c, uint32_t t, Rgb* px) {
 inline char fnChar(Fn f) { return "0SAVLR"[int(f)]; }
 inline const char* dirName(Dir d) { static const char* n[] = {"ltr", "rtl", "out", "in"}; return n[int(d)]; }
 inline const char* curveName(Curve c) { static const char* n[] = {"linear", "square", "cube"}; return n[int(c)]; }
+inline const char* styleName(Style s) { return s == Style::Fill4k ? "fill" : "prog"; }
 inline bool nameChar(char ch) {
   return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == ' ' || ch == '-';
 }
@@ -297,9 +471,12 @@ inline size_t encode(const Settings& s, char* out, size_t cap) {
       unsigned(s.absHz10), unsigned(s.vscHz10), dirName(s.dir), unsigned(s.group));
   for (unsigned i = 0; i < s.bandCount; ++i) { colourText(s.bands[i].c, c); add("%s%u:%s", i ? "," : "", unsigned(s.bands[i].n), c); }
   colourText(s.flashA, t1); colourText(s.flashB, t2);
-  add("&fa=%s&fb=%s&fhz=%u&rpm=%u,%u&oil=%u,%d&cold=%u,%u&bright=%u,%s", t1, t2, unsigned(s.flashHz),
+  add("&fa=%s&fb=%s&fhz=%u&rpm=%u,%u&oil=%u,%d&cold=%u,%u&bright=%u,%s&style=%s,%u&adapt=%u,%u,%u&boot=%u",
+      t1, t2, unsigned(s.flashHz),
       unsigned(s.flashRpm), unsigned(s.stepRpm), s.oilGate ? 1u : 0u, int(s.oilTarget), unsigned(s.coldFlashRpm),
-      unsigned(s.coldStepRpm), unsigned(s.ratio), curveName(s.curve));
+      unsigned(s.coldStepRpm), unsigned(s.ratio), curveName(s.curve),
+      styleName(s.style), unsigned(s.fillEndRpm), s.adaptive ? 1u : 0u,
+      unsigned(s.downWarnRpm), unsigned(s.downLimitRpm), s.bootAnim ? 1u : 0u);
   return ok ? n : 0;
 }
 
@@ -343,8 +520,9 @@ inline bool hz10(long v) { return v == 0 || v == 15 || v == 30 || v == 60; }
 inline bool decode(const char* text, size_t length, Settings& out) {
   using namespace detail;
   static const char* keys[] = {"v", "name", "n", "fn", "own", "turn", "abs", "vsc", "hz", "dir", "group",
-                               "bands", "fa", "fb", "fhz", "rpm", "oil", "cold", "bright"};
+                               "bands", "fa", "fb", "fhz", "rpm", "oil", "cold", "bright", "style", "adapt", "boot"};
   constexpr unsigned kKeys = sizeof(keys) / sizeof(keys[0]);
+  constexpr unsigned kRequired = 19;   // style, adapt & boot are optional for backwards compatibility with saved v=1 NVS
   if (!text || !length || length >= kTextMax) return false;
   Span val[kKeys]{}; bool seen[kKeys]{};
   size_t i = 0;
@@ -359,7 +537,7 @@ inline bool decode(const char* text, size_t length, Settings& out) {
     i = e + 1;
     if (e + 1 == length) return false;   // trailing '&'
   }
-  for (bool s : seen) if (!s) return false;
+  for (unsigned k = 0; k < kRequired; ++k) if (!seen[k]) return false;
   Settings s{};
   long v;
   if (!eq(val[0], "1")) return false;
@@ -420,6 +598,23 @@ inline bool decode(const char* text, size_t length, Settings& out) {
   unsigned cv = 0; while (cv < 3 && !eq(parts[1], curveName(Curve(cv)))) ++cv;
   if (cv == 3) return false;
   s.curve = Curve(cv);
+  if (seen[19]) {
+    if (split(val[19], parts, 2) != 2 || !number(parts[1], 1500, 8000, a)) return false;
+    if (eq(parts[0], "prog")) s.style = Style::Prog;
+    else if (eq(parts[0], "fill")) s.style = Style::Fill4k;
+    else return false;
+    s.fillEndRpm = uint16_t(a);
+  }
+  if (seen[20]) {
+    long c2;
+    if (split(val[20], parts, 3) != 3 || !number(parts[0], 0, 1, a) ||
+        !number(parts[1], 2000, 8500, b2) || !number(parts[2], 2500, 9000, c2) || b2 > c2) return false;
+    s.adaptive = a == 1; s.downWarnRpm = uint16_t(b2); s.downLimitRpm = uint16_t(c2);
+  }
+  if (seen[21]) {
+    if (!number(val[21], 0, 1, a)) return false;
+    s.bootAnim = a == 1;
+  }
   out = s;
   return true;
 }

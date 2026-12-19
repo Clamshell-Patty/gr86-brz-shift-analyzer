@@ -1,7 +1,9 @@
 #pragma once
 
-// ZD8 LILYGO Alcy2 page (v0.5.22): anime gauge with Ribbon edition colour palette, per-pose blinking,
-// procedural sprite animations, heel-and-toe Paper Mario spin and CAN 0x13B G-meter (0.4 g deadzone).
+// ZD8 LILYGO Alcy2 page (v0.5.25): anime gauge with per-pose blinking, procedural sprite animations,
+// heel-and-toe Paper Mario spin, CAN 0x13B G-meter (0.4 g deadzone), ABS/TC boxes, EyeSight BRAKE alert and boot splash,
+// Ribbon edition colour palette
+// (Ribbon edition palette).
 //
 // Pure software renderer for the 320 x 170 RGB565 framebuffer, like lilygo_pages.h:
 // no Arduino, no heap, bounds-checked pixel writes. Brain turns the model's screen into
@@ -44,7 +46,7 @@ inline const char* moodName(Mood m) {
   return n[int(m)];
 }
 
-// Ribbon edition gauge palette, RGB565.
+// Colour board gauge palette, RGB565 (Ribbon edition palette).
 constexpr uint16_t rgb(unsigned r, unsigned g, unsigned b) { return uint16_t(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)); }
 const uint16_t kBg = rgb(0x08, 0x08, 0x0a), kPanel = rgb(0x12, 0x11, 0x16), kDivider = rgb(0x2e, 0x2b, 0x35);
 const uint16_t kInk = rgb(0xff, 0xff, 0xff), kSoft = rgb(0xcd, 0xc6, 0xd6), kLabel = rgb(0x8d, 0x86, 0xa0);
@@ -55,9 +57,10 @@ const uint16_t kAnger = rgb(0xff, 0x2e, 0x4a), kZzz = rgb(0xb9, 0xc4, 0xff), kGl
 
 struct Card { bool on = false, heelToe = false; int from = 0, to = 0, gap = 0; raijin::Rank rank = raijin::Rank::NoScore; };
 struct Frame {
-  Mood mood = Mood::Normal; uint8_t fx = 0; const char* say = nullptr; Card card{};
+  Mood mood = Mood::Normal; uint8_t fx = 0; const char* say = nullptr; uint16_t sayColor = kAccent; Card card{};
   bool live = false, blink = false, shiftResult = false, revExcited = false, downClutch = false;
   uint8_t animKind = AnimNone; float animU = 0.0f, latG = 0.0f, longG = 0.0f;
+  uint8_t bootPhase = 0; float bootU = 0.0f, bootAngleDeg = 0.0f; // 1=blank, 2=random-angle Hi!, 3=gauges+slide-in
   Time now = 0;
   double rpm = NAN, speed = NAN, oil = NAN, cool = NAN, fuel = NAN, air = NAN, clutch = NAN, brake = NAN, throttle = NAN;
   char gear = '-'; bool gearDim = false;
@@ -82,10 +85,12 @@ class Brain {
   bool wasFresh = false, wasRevExcited = false;
   bool prevClutch = false, sawBrakeInClutch = false, sawBlipWhileBraking = false, lastShiftHeelToe = false;
   Time welcomeUntil = -1, cardUntil = -1, lastSealed = raijin::missingTime, stillSince = -1;
+  Time absUntil = -1, tcUntil = -1;
   Time lastNow = raijin::missingTime, clutchReleasedAt = raijin::missingTime;
   Time blinkUntil = -1, nextBlink = -1, doubleBlinkAt = -1;
   uint32_t rng = 0x9e3779b9u;
   uint8_t animKind = AnimNone; Time animStart = 0, animDur = 0;
+  Time bootStart = -1; float bootAngleDeg = 0.0f;
   float physLat = 0.0f, physLon = 0.0f, velLat = 0.0f, velLon = 0.0f;
   Card card{};
 
@@ -97,16 +102,26 @@ public:
     wasFresh = false; wasRevExcited = false;
     prevClutch = false; sawBrakeInClutch = false; sawBlipWhileBraking = false; lastShiftHeelToe = false;
     welcomeUntil = -1; cardUntil = -1; lastSealed = raijin::missingTime; stillSince = -1;
+    absUntil = -1; tcUntil = -1;
     lastNow = raijin::missingTime; clutchReleasedAt = raijin::missingTime;
     blinkUntil = -1; nextBlink = -1; doubleBlinkAt = -1;
     animKind = AnimNone; animStart = 0; animDur = 0;
+    bootStart = -1;
     physLat = physLon = velLat = velLon = 0.0f;
     card = {};
   }
+  void startBoot(Time now, uint32_t seed) {
+    bootStart = now;
+    rng ^= seed * 0x9e3779b9u + 0x7f4a7c15u;
+    bootAngleDeg = float(nextRand() % 360u);
+  }
   void welcome(Time now) { welcomeUntil = now + 3000; startAnim(AnimHop, now, 550); }
-  Frame update(const raijin::Screen& s, double fuelL, double airC, double rawLatG = NAN, double rawLongG = NAN) {
+  Frame update(const raijin::Screen& s, double fuelL, double airC, double rawLatG = NAN, double rawLongG = NAN,
+               bool absActive = false, bool tcActive = false) {
     using namespace lilygo_ui::detail;
     if (lastNow != raijin::missingTime && s.now < lastNow) reset();
+    if (absActive) absUntil = s.now + 1200;
+    if (tcActive) tcUntil = s.now + 1200;
     const raijin::View& v = s.view;
     Frame f;
     f.now = s.now;
@@ -198,9 +213,11 @@ public:
     f.latG = physLat;
     f.longG = physLon;
 
-    auto set = [&](Mood m, const char* say) { f.mood = m; f.say = say; };
+    auto set = [&](Mood m, const char* say, uint16_t col = kAccent) { f.mood = m; f.say = say; f.sayColor = col; };
     if (v.link == raijin::Link::Lost) set(Mood::Lost, "Can't hear the car...");
     else if (v.link == raijin::Link::Wait) set(Mood::Sleepy, "Zzz... car's off");
+    else if (s.now < absUntil) set(Mood::Ouch, "ABS!!", kCold);
+    else if (s.now < tcUntil) set(Mood::Worried, "TC!!", rgb(0xff, 0x80, 0x00));
     else if (s.now < cardUntil && card.on) {
       f.card = card;
       f.shiftResult = true;
@@ -217,7 +234,7 @@ public:
       f.downClutch = true;
       set(Mood::Worried, sawBlipWhileBraking ? "Heel-toe! Blip it!" : "Blip it! Blip it!");
     }
-    // High-RPM expressions (worried 5000+, overload 6000+, excited 7000+ rpm), warm oil only.
+    // Warm oil RPM poses: worried 5000+, overload 6000+, excited with SHIFT!! 7000+.
     else if (revEx) { f.revExcited = true; set(Mood::Excited, "SHIFT!!"); }
     else if (std::isfinite(f.rpm) && oilCold(f.oil) && std::isfinite(f.oil) && f.rpm > lim) set(Mood::Pout, "I'm still cold!");
     else if (gMag > 0.40f) {
@@ -260,6 +277,17 @@ public:
     f.blink = (s.now < blinkUntil) && (anime_assets::kBlinks[int(f.mood)].runs != nullptr);
 
     f.fx = moodFx(f.mood);
+    if (bootStart >= 0) {
+      const Time bt = s.now - bootStart;
+      if (bt < 0 || bt >= 3550) {
+        bootStart = -1;
+      } else {
+        f.bootAngleDeg = bootAngleDeg;
+        if (bt < 300) { f.bootPhase = 1; f.bootU = float(bt) / 300.0f; }
+        else if (bt < 2650) { f.bootPhase = 2; f.bootU = float(bt - 300) / 2350.0f; }
+        else { f.bootPhase = 3; f.bootU = float(bt - 2650) / 900.0f; }
+      }
+    }
     return f;
   }
 };
@@ -344,8 +372,8 @@ inline void decodeRle(const uint8_t* runs, uint32_t size, uint8_t* dst, int n) {
   for (; i < n; ++i) dst[i] = 0;
 }
 
-inline void sprite(uint16_t* px, const Frame& f) {
-  const int mIdx = int(f.mood);
+inline void blitSprite(uint16_t* px, Mood mood, bool blink, const Mat& M, int clipW) {
+  const int mIdx = int(mood);
   const anime_assets::Sprite& sp = anime_assets::kSprites[mIdx];
   const anime_assets::BlinkPatch& bp = anime_assets::kBlinks[mIdx];
   static uint8_t sIdx[152 * 170];
@@ -357,16 +385,84 @@ inline void sprite(uint16_t* px, const Frame& f) {
     decodeRle(sp.runs, sp.size, sIdx, int(sp.w) * int(sp.h));
     sCached = mIdx;
   }
-  const bool useBlink = f.blink && bp.runs != nullptr && bp.w <= 64 && bp.h <= 32;
+  const bool useBlink = blink && bp.runs != nullptr && bp.w <= 64 && bp.h <= 32;
   if (useBlink && bCached != mIdx) {
     decodeRle(bp.runs, bp.size, bIdx, int(bp.w) * int(bp.h));
     bCached = mIdx;
   }
 
+  const bool isIdentity = std::fabs(M.a - 1.0f) < 1e-4f && std::fabs(M.b) < 1e-4f
+    && std::fabs(M.c) < 1e-4f && std::fabs(M.d - 1.0f) < 1e-4f
+    && std::fabs(M.tx) < 0.05f && std::fabs(M.ty) < 0.05f;
+  const int sw = int(sp.w), sh = int(sp.h);
+
+  if (isIdentity) {
+    for (int y = 0; y < sh && y < kH; ++y) {
+      uint16_t* row = px + y * kW;
+      const uint8_t* srcRow = sIdx + y * sw;
+      for (int x = 0; x < sw && x < clipW && x < kW; ++x) {
+        const uint8_t idx = srcRow[x];
+        if (idx) row[x] = sp.palette[idx];
+      }
+      if (useBlink && y >= int(bp.y) && y < int(bp.y + bp.h)) {
+        const uint8_t* brow = bIdx + (y - int(bp.y)) * int(bp.w);
+        const int xEnd = (int(bp.x + bp.w) < clipW && int(bp.x + bp.w) < kW) ? int(bp.x + bp.w) : (clipW < kW ? clipW : kW);
+        for (int x = int(bp.x); x < xEnd; ++x) {
+          const uint8_t bidx = brow[x - int(bp.x)];
+          if (bidx) row[x] = bp.palette[bidx];
+        }
+      }
+    }
+    return;
+  }
+
+  const float det = M.a * M.d - M.b * M.c;
+  if (std::fabs(det) < 1e-5f) return;
+  const float invDet = 1.0f / det;
+  const float ia =  M.d * invDet, ic = -M.c * invDet;
+  const float ib = -M.b * invDet, id =  M.a * invDet;
+  const int32_t du_dx = int32_t(ia * 65536.0f), dv_dx = int32_t(ib * 65536.0f);
+  const int32_t du_dy = int32_t(ic * 65536.0f), dv_dy = int32_t(id * 65536.0f);
+  int32_t rowU = int32_t((ia * (0.5f - M.tx) + ic * (0.5f - M.ty)) * 65536.0f);
+  int32_t rowV = int32_t((ib * (0.5f - M.tx) + id * (0.5f - M.ty)) * 65536.0f);
+  const int bx0 = int(bp.x), by0 = int(bp.y), bx1 = bx0 + int(bp.w), by1 = by0 + int(bp.h), bw = int(bp.w);
+  const int maxX = clipW < kW ? clipW : kW;
+
+  for (int y = 0; y < kH; ++y) {
+    uint16_t* row = px + y * kW;
+    int32_t u = rowU, v = rowV;
+    for (int x = 0; x < maxX; ++x) {
+      const int sxp = u >> 16, syp = v >> 16;
+      if (uint32_t(sxp) < uint32_t(sw) && uint32_t(syp) < uint32_t(sh)) {
+        uint16_t col = 0;
+        bool has = false;
+        if (useBlink && sxp >= bx0 && sxp < bx1 && syp >= by0 && syp < by1) {
+          const uint8_t bidx = bIdx[(syp - by0) * bw + (sxp - bx0)];
+          if (bidx) { col = bp.palette[bidx]; has = true; }
+        }
+        if (!has) {
+          const uint8_t idx = sIdx[syp * sw + sxp];
+          if (idx) { col = sp.palette[idx]; has = true; }
+        }
+        if (has) row[x] = col;
+      }
+      u += du_dx; v += dv_dx;
+    }
+    rowU += du_dy; rowV += dv_dy;
+  }
+}
+
+inline void sprite(uint16_t* px, const Frame& f) {
   // 1. Animation matrix (pivot + dx/dy + rot + sx/sy)
   float dx = 0.0f, dy = 0.0f, rot = 0.0f, sx = 1.0f, sy = 1.0f, pvx = 62.0f, pvy = 170.0f;
   const float nowT = float(f.now % 100000) / 1000.0f;
-  if (f.animKind != AnimNone) {
+  if (f.bootPhase == 3) {
+    // Boot phase 3: slide cleanly up from below into her resting slot with a soft bounce settle
+    const float u = f.bootU < 0.0f ? 0.0f : (f.bootU > 1.0f ? 1.0f : f.bootU);
+    const float c1 = 1.15f, c3 = c1 + 1.0f, pm = u - 1.0f;
+    const float e = 1.0f + c3 * pm * pm * pm + c1 * pm * pm;
+    dy += 170.0f * (1.0f - e);
+  } else if (f.animKind != AnimNone) {
     const float u = f.animU;
     const float inv = 1.0f - u;
     const float easeOut = 1.0f - inv * inv * inv;
@@ -411,7 +507,7 @@ inline void sprite(uint16_t* px, const Frame& f) {
 
   // 2. G-force matrix (zoom around (62, 168), cornering rotation around low pivot (62, 235))
   Mat M = M_anim;
-  if (std::hypot(f.latG, f.longG) >= 0.005f) {
+  if (f.bootPhase != 3 && std::hypot(f.latG, f.longG) >= 0.005f) {
     const float lat = std::fmax(-1.2f, std::fmin(1.2f, f.latG));
     const float lon = std::fmax(-1.2f, std::fmin(1.2f, f.longG));
     const float gScale = std::fmax(0.76f, std::fmin(1.26f, 1.0f + lon * 0.22f));
@@ -419,67 +515,7 @@ inline void sprite(uint16_t* px, const Frame& f) {
     const Mat M_turn = matTRS(62.0f, 235.0f, lat * 4.0f, -lon * 4.5f, lat * 15.0f, 1.0f, 1.0f);
     M = matMul(matMul(M_turn, M_zoom), M_anim);
   }
-
-  const bool isIdentity = std::fabs(M.a - 1.0f) < 1e-4f && std::fabs(M.b) < 1e-4f
-    && std::fabs(M.c) < 1e-4f && std::fabs(M.d - 1.0f) < 1e-4f
-    && std::fabs(M.tx) < 0.05f && std::fabs(M.ty) < 0.05f;
-  const int sw = int(sp.w), sh = int(sp.h);
-
-  if (isIdentity) {
-    for (int y = 0; y < sh && y < kH; ++y) {
-      uint16_t* row = px + y * kW;
-      const uint8_t* srcRow = sIdx + y * sw;
-      for (int x = 0; x < sw && x < kW; ++x) {
-        const uint8_t idx = srcRow[x];
-        if (idx) row[x] = sp.palette[idx];
-      }
-      if (useBlink && y >= int(bp.y) && y < int(bp.y + bp.h)) {
-        const uint8_t* brow = bIdx + (y - int(bp.y)) * int(bp.w);
-        const int xEnd = (int(bp.x + bp.w) < kW) ? int(bp.x + bp.w) : kW;
-        for (int x = int(bp.x); x < xEnd; ++x) {
-          const uint8_t bidx = brow[x - int(bp.x)];
-          if (bidx) row[x] = bp.palette[bidx];
-        }
-      }
-    }
-    return;
-  }
-
-  // Invert 2x2 [a c; b d] and rasterize in 16.16 fixed-point across x in [0, 176), y in [0, 170)
-  const float det = M.a * M.d - M.b * M.c;
-  if (std::fabs(det) < 1e-5f) return;
-  const float invDet = 1.0f / det;
-  const float ia =  M.d * invDet, ic = -M.c * invDet;
-  const float ib = -M.b * invDet, id =  M.a * invDet;
-  const int32_t du_dx = int32_t(ia * 65536.0f), dv_dx = int32_t(ib * 65536.0f);
-  const int32_t du_dy = int32_t(ic * 65536.0f), dv_dy = int32_t(id * 65536.0f);
-  int32_t rowU = int32_t((ia * (0.5f - M.tx) + ic * (0.5f - M.ty)) * 65536.0f);
-  int32_t rowV = int32_t((ib * (0.5f - M.tx) + id * (0.5f - M.ty)) * 65536.0f);
-  const int bx0 = int(bp.x), by0 = int(bp.y), bx1 = bx0 + int(bp.w), by1 = by0 + int(bp.h), bw = int(bp.w);
-  const int clipW = 176;
-
-  for (int y = 0; y < kH; ++y) {
-    uint16_t* row = px + y * kW;
-    int32_t u = rowU, v = rowV;
-    for (int x = 0; x < clipW; ++x) {
-      const int sxp = u >> 16, syp = v >> 16;
-      if (uint32_t(sxp) < uint32_t(sw) && uint32_t(syp) < uint32_t(sh)) {
-        uint16_t col = 0;
-        bool has = false;
-        if (useBlink && sxp >= bx0 && sxp < bx1 && syp >= by0 && syp < by1) {
-          const uint8_t bidx = bIdx[(syp - by0) * bw + (sxp - bx0)];
-          if (bidx) { col = bp.palette[bidx]; has = true; }
-        }
-        if (!has) {
-          const uint8_t idx = sIdx[syp * sw + sxp];
-          if (idx) { col = sp.palette[idx]; has = true; }
-        }
-        if (has) row[x] = col;
-      }
-      u += du_dx; v += dv_dx;
-    }
-    rowU += du_dy; rowV += dv_dy;
-  }
+  blitSprite(px, f.mood, f.blink, M, 176);
 }
 
 inline int inset(int row, int h, int r) {
@@ -578,6 +614,53 @@ inline void draw(uint16_t* px, const Frame& f) {
   using namespace anime_assets;
   if (!px) return;
   fill(px, 0, 0, kW, kH, kBg);
+
+  // Boot splash phase 1: clean blank screen
+  if (f.bootPhase == 1) return;
+
+  // Boot splash phase 2: Alcy2 jumps out toward center at a random angle, says "Hi~!", then backs out
+  if (f.bootPhase == 2) {
+    const float u = f.bootU < 0.0f ? 0.0f : (f.bootU > 1.0f ? 1.0f : f.bootU);
+    const float phi = f.bootAngleDeg * 0.0174532925f;
+    const float ux = std::cos(phi), uy = std::sin(phi);
+    const float ex = std::fabs(ux) > 1e-4f ? 160.0f / std::fabs(ux) : 999.0f;
+    const float ey = std::fabs(uy) > 1e-4f ? 85.0f / std::fabs(uy) : 999.0f;
+    const float rEdge = ex < ey ? ex : ey;
+    const float rIn = rEdge - 56.0f, rOff = rEdge + 105.0f;
+    const float c1 = 1.70158f, c3 = c1 + 1.0f;
+    float r = rOff, wiggle = 0.0f;
+    if (u < 0.22f) {
+      const float p = u / 0.22f, pm = p - 1.0f;
+      const float e = 1.0f + c3 * pm * pm * pm + c1 * pm * pm;
+      r = rOff + (rIn - rOff) * e;
+    } else if (u < 0.78f) {
+      const float h = (u - 0.22f) / 0.56f;
+      r = rIn - 4.0f * std::sin(h * 3.14159265f * 3.0f);
+      wiggle = 4.0f * std::sin(h * 3.14159265f * 4.0f);
+    } else {
+      const float p = (u - 0.78f) / 0.22f;
+      const float e = c3 * p * p * p - c1 * p * p;
+      r = rIn + (rOff - rIn) * e;
+    }
+    const float cx = 160.0f + ux * r, cy = 85.0f + uy * r;
+    const Mat M = matTRS(62.0f, 85.0f, cx - 62.0f, cy - 85.0f, f.bootAngleDeg - 90.0f + wiggle, 1.0f, 1.0f);
+    blitSprite(px, Mood::Welcome, false, M, kW);
+
+    if (u >= 0.16f && u <= 0.82f) {
+      float bx = 160.0f - ux * 88.0f;
+      float by = 85.0f - uy * 36.0f;
+      if (bx < 48.0f) bx = 48.0f; else if (bx > 272.0f) bx = 272.0f;
+      if (by < 30.0f) by = 30.0f; else if (by > 140.0f) by = 140.0f;
+      const int rx = int(bx) - 36, ry = int(by) - 18;
+      roundRect(px, rx, ry, 72, 36, 7, kPanel, 242u);
+      roundFrame(px, rx, ry, 72, 36, 7, kAccent);
+      text(px, int(bx), int(by) + 7, fSay, "Hi~!", kInk, 1);
+      const float spk = 1.0f + 0.25f * std::sin(u * 28.0f);
+      sparkle(px, bx - 40.0f, by - 14.0f, 7.0f * spk);
+      sparkle(px, bx + 40.0f, by + 12.0f, 6.0f / spk);
+    }
+    return;
+  }
 
   // 1. Her (152 px wide sprite + per-pose blink patch, animated + G-force swayed)
   sprite(px, f);
@@ -682,19 +765,22 @@ inline void draw(uint16_t* px, const Frame& f) {
   tile(192, "WAT", f.cool, true);
   tile(256, "AIR", f.air, false);
 
-  // 4. Foreground FX on top of the gauge (? below RPM lane; ! only on Shift/7000+ SHIFT!!)
+  // 4. Foreground FX on top of the gauge (hidden while sliding in during boot phase 3)
   const float t = float(f.now % 100000) / 1000.0f;
-  if (f.fx & FxSweat) { const float dy = std::fmod(t * 8.0f, 8.0f); drop(px, 15.0f, 12.0f + dy, 1.15f); drop(px, 27.0f, 50.0f + dy * 0.6f, 0.6f); }
-  if (f.fx & FxQuestion) outlined(px, 114, 72, fMark, "?", kSweat, kLine, 1);
-  if ((f.fx & FxBang) && (f.mood == Mood::Shift || f.revExcited)) outlined(px, 14, 46, fMark, "!", kAccent, kLine, 1);
-  if (f.fx & FxAnger) vein(px, 19.0f, 26.0f, 15.0f * (1.0f + 0.08f * std::sin(t * 10.0f)));
-  if (f.fx & FxSparkle) {
-    const float k = 1.0f + 0.25f * std::sin(t * 8.0f);
-    sparkle(px, 14, 22, 12 * k); sparkle(px, 110, 16, 10 / k); sparkle(px, 114, 64, 8 * k); sparkle(px, 9, 86, 7 / k);
+  if (f.bootPhase != 3) {
+    if (f.fx & FxSweat) { const float dy = std::fmod(t * 8.0f, 8.0f); drop(px, 15.0f, 12.0f + dy, 1.15f); drop(px, 27.0f, 50.0f + dy * 0.6f, 0.6f); }
+    if (f.fx & FxQuestion) outlined(px, 114, 72, fMark, "?", kSweat, kLine, 1);
+    if ((f.fx & FxBang) && (f.mood == Mood::Shift || f.revExcited)) outlined(px, 14, 46, fMark, "!", kAccent, kLine, 1);
+    if (f.fx & FxAnger) vein(px, 19.0f, 26.0f, 15.0f * (1.0f + 0.08f * std::sin(t * 10.0f)));
+    if (f.fx & FxSparkle) {
+      const float k = 1.0f + 0.25f * std::sin(t * 8.0f);
+      sparkle(px, 14, 22, 12 * k); sparkle(px, 110, 16, 10 / k); sparkle(px, 114, 64, 8 * k); sparkle(px, 9, 86, 7 / k);
+    }
+    if (f.fx & FxZzz) { const int o = int(std::fmod(t * 4.0f, 8.0f)); text(px, 6, 46 - o, fZSmall, "z", kZzz); text(px, 16, 30 - o, fZBig, "Z", kZzz); }
   }
-  if (f.fx & FxZzz) { const int o = int(std::fmod(t * 4.0f, 8.0f)); text(px, 6, 46 - o, fZSmall, "z", kZzz); text(px, 16, 30 - o, fZBig, "Z", kZzz); }
 
   // 5. Dialogue box, the bottom third of her area: the shift card, or her line.
+  if (f.bootPhase == 3 && f.bootU < 0.85f) return;
   if (f.card.on) {
     const uint16_t col = f.card.heelToe ? kAccent : rankColour(f.card.rank);
     roundRect(px, 3, 113, 118, 54, 5, kBg, 235u);
@@ -712,8 +798,9 @@ inline void draw(uint16_t* px, const Frame& f) {
     text(px, 116, 160, fLabel, f.card.heelToe ? "heel-toe" : "rpm", kLabel, 2);
   } else if (f.say) {
     roundRect(px, 3, 113, 118, 54, 5, kBg, 235u);
-    roundFrame(px, 3, 113, 118, 54, 5, kAccent);
-    hazard(px, 5, 114, 114, 4);
+    roundFrame(px, 3, 113, 118, 54, 5, f.sayColor);
+    if (f.sayColor == kAccent) hazard(px, 5, 114, 114, 4);
+    else fill(px, 5, 114, 114, 4, f.sayColor);
     char a[24], b[24];
     sayLines(f.say, a, b);
     if (b[0]) { text(px, 62, 140, fSay, a, kInk, 1); text(px, 62, 157, fSay, b, kInk, 1); }
@@ -726,5 +813,41 @@ inline void drawToast(uint16_t* px, const char* msg) {
   draw_detail::roundRect(px, 24, 64, 272, 40, 6, kBg, 240u);
   draw_detail::roundFrame(px, 24, 64, 272, 40, 6, kAccent);
   draw_detail::text(px, 160, 89, anime_assets::fSay, msg, kInk, 1);
+}
+
+// v0.5.25: EyeSight forward-obstacle BRAKE overlay, drawn over the center of any active gauge page.
+inline void drawBrakeAlert(uint16_t* px) {
+  using namespace draw_detail;
+  using namespace anime_assets;
+  if (!px) return;
+  roundRect(px, 20, 30, 280, 110, 8, kHot, 250u);
+  roundFrame(px, 20, 30, 280, 110, 8, kInk);
+  roundFrame(px, 21, 31, 278, 108, 7, kInk);
+  const char* msg = "BRAKE";
+  const int scale = 4;
+  const int totalW = width(fSay, msg) * scale;
+  int x = 160 - totalW / 2;
+  const int base = 104;
+  for (int idx = 0; msg[idx]; ++idx) {
+    const Glyph* g = find(fSay, msg[idx]);
+    if (!g) continue;
+    const uint8_t* d = fSay.data + g->offset;
+    const int n = int(g->w) * int(g->h);
+    int i = 0;
+    while (i < n) {
+      const uint8_t b = *d++;
+      const unsigned a = b >> 4;
+      const int run = (b & 15) + 1;
+      if (a) {
+        for (int k = 0; k < run && i + k < n; ++k) {
+          const int gx = (i + k) % g->w;
+          const int gy = (i + k) / g->w;
+          fillAlpha(px, x + (g->x + gx) * scale, base + (g->y + gy) * scale, scale, scale, kInk, a * 17u);
+        }
+      }
+      i += run;
+    }
+    x += g->adv * scale;
+  }
 }
 }  // namespace anime

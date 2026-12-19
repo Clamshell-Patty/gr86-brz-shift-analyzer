@@ -1,6 +1,6 @@
 #pragma once
 static const char kCanReplayJs[] = R"ZD8CAN(/* Offline reader for Waveshare ZD8REC and its Z8C1 packets.
-   Wire validation follows tools/capture_usb.py. Signal masks and validity follow gen2_decoder.h in the firmware folders. */
+   Wire validation follows tools/capture_usb.py. Signal masks and validity follow gen2_decoder.h. */
 'use strict';
 const CanReplay = (() => {
   const G = 9.80665;
@@ -85,6 +85,70 @@ appendFields('3ac', 500, [
   ['dashLight', 'Dash lighting candidate', '', 'bit'], ['lowBeam', 'Low beams candidate', '', 'bit']
 ], b => [bit(b[7], 1), bit(b[7], 2)]);
 appendFields('390', 500, [['beltWarn', 'Driver belt warning candidate', '', 'bit']], b => [bit(b[6], 1)]);
+// Snow-day correlated & observed candidates (2026-12-19, docs/can-signals.md).
+appendFields('139', 200, [
+  ['absActive', 'ABS active intervention', '', 'bit'],
+  ['tcActive', 'TC / VSC active intervention', '', 'bit']
+], b => [bit(b[4], 16), bit(b[4], 32)]);
+appendFields('13b', 200, [
+  ['absMirror', 'ABS active mirror · 13B B1.7', '', 'bit'],
+  ['tcMirror', 'TC / VSC active mirror · 13B B1.5', '', 'bit'],
+  ['vscTorqueCap', 'VSC-to-ECM torque cap (65535 idle)', 'raw']
+], b => [bit(b[1], 128), bit(b[1], 32), u16(b, 4)]);
+appendFields('328', 500, [
+  ['slipLamp', 'Cluster slip lamp · 328 B4.1', '', 'bit'],
+  ['tcOffAny', 'TC/VSC mode disabled · 328 B4.0', '', 'bit'],
+  ['tcOffFull', 'TC/VSC full OFF · 328 B5.7', '', 'bit']
+], b => [bit(b[4], 2), bit(b[4], 1), bit(b[5], 128)]);
+appendFields('118', 200, [
+  ['epsAssist', 'EPS power steering assist candidate', 'raw'],
+  ['epsTempC', 'EPS unit temp candidate', '°C']
+], b => [u16(b, 3), b[5] - 40]);
+appendFields('321', 500, [
+  ['eyesightLead', 'EyeSight lead distance (1..14, 15 clear)', 'band']
+], b => [b[7]]);
+appendFields('322', 500, [
+  ['eyesightBrake', 'EyeSight BRAKE obstacle warning', '', 'bit'],
+  ['eyesightAlert', 'EyeSight alert code (0x0B LDW cand)', 'raw']
+], b => [bit(b[1], 128), b[4]]);
+appendFields('228', 500, [
+  ['bsmLeft', 'Blind-spot radar left', '', 'bit'],
+  ['bsmRight', 'Blind-spot radar right', '', 'bit'],
+  ['bsmFastL', 'Blind-spot fast approach left', '', 'bit'],
+  ['bsmFastR', 'Blind-spot fast approach right', '', 'bit']
+], b => [bit(b[6], 1), bit(b[6], 2), bit(b[7], 4), bit(b[7], 8)]);
+appendFields('041', 200, [
+  ['fuelCut', 'Injector fuel cut (DFCO / limiter)', '', 'bit'],
+  ['idleClosedLoop', 'Closed-loop idle candidate', '', 'bit'],
+  ['driverTorque', 'Driver torque demand candidate', 'raw'],
+  ['deliveredTorque', 'ECM delivered torque candidate', 'raw']
+], b => [bit(b[7], 4), bit(b[3], 128), u16(b, 2), u16(b, 4)]);
+appendFields('241', 200, [
+  ['fuelFlowLh', 'Fuel injection flow rate', 'L/h']
+], b => [round(u16(b, 2) * 0.0036, 2)]);
+appendFields('39a', 1000, [
+  ['instFuelEcon', 'Instant fuel economy candidate', 'L/100km']
+], b => [round((b[4] | ((b[5] & 15) << 8)) * 0.1, 1)]);
+appendFields('3a2', 500, [
+  ['odometerKm', 'Vehicle odometer (24-bit)', 'km']
+], b => [round((b[2] | (b[3] << 8) | (b[4] << 16)) * 0.1, 1)]);
+appendFields('68d', 3000, [
+  ['odometerCopyKm', 'Vehicle odometer copy (24-bit)', 'km']
+], b => [round((b[2] | (b[3] << 8) | (b[4] << 16)) * 0.1, 1)]);
+appendFields('68c', 3000, [
+  ['rangeDteKm', 'Range DTE candidate', 'km']
+], b => [b[2] * 10]);
+appendFields('345', 1000, [
+  ['baroKpaEst', 'Barometric pressure est', 'kPa'],
+  ['altRaw', 'Smart alternator raw candidate', 'raw']
+], b => [round(b[6] * 0.5, 1), b[7]]);
+appendFields('146', 200, [
+  ['rpmMirror50Hz', '50 Hz RPM mirror candidate', 'rpm'],
+  ['throttlePlate', 'Throttle plate candidate', 'raw']
+], b => [u16(b, 2) & 0x3fff, b[4]]);
+appendFields('32b', 500, [
+  ['movingFlag', 'Vehicle moving flag candidate', '', 'bit']
+], b => [bit(b[6], 1)]);
 
   return {fields, groups};
 })();

@@ -7,10 +7,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <!--
   LILYGO phone LED settings for the shift light strip, up to 20 APA102 LEDs, served at /leds.
-  The board keeps the settings and four presets in its settings flash (GET and POST /api/leds); the strip
-  mode goes through /api/control (leds=live|off|demo). Demo and Test send the settings to try (op=try)
-  without saving them. The preview draws the same frames as firmware/lilygo_display/ZD8_LILYGO_Display/led_settings.h.
-  Opened as a file it runs as a standalone preview.
+  From the prototype tools/phone-leds.html. The board keeps the settings and four presets in
+  its settings flash (GET and POST /api/leds); the strip mode goes through /api/control (leds=live|off|demo).
+  Demo and Test send the settings to try (op=try) without saving them. The preview draws the same frames as
+  the board (led_settings.h). Opened as a file it is a preview.
 -->
 <style>
 :root{
@@ -63,7 +63,10 @@ input[type=range]{width:100%;accent-color:var(--ink)}
 .chip.on{border-color:var(--ink);background:#262A2E}
 .sw{width:30px;height:30px;border-radius:50%;border:2px solid #000;outline:1px solid var(--line);cursor:pointer;padding:0}
 .sw.on{outline:2px solid var(--ink)}
-input[type=color]{width:34px;height:34px;border:0;padding:0;background:none;cursor:pointer}
+.rgbbox{width:100%;margin-top:6px;padding:8px;background:#101215;border:1px solid var(--line);border-radius:8px;display:grid;gap:6px}
+.rgbrow{display:grid;grid-template-columns:16px 1fr 56px;gap:8px;align-items:center}
+.rgbrow b{font:700 12px var(--num);text-align:center}
+.rgbrow input[type=number]{width:56px;background:#15181B;border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:700 13px var(--num);text-align:right}
 /* settings sections */
 details{background:var(--panel);border:1px solid var(--line);border-radius:12px}
 details+details{margin-top:10px}
@@ -151,6 +154,11 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
         <label for="oil">Oil</label><input id="oil" type="range" min="20" max="130" step="1" value="90"><output id="oilOut"></output>
         <label for="knob">Knob</label><input id="knob" type="range" min="0" max="100" step="1" value="60"><output id="knobOut"></output>
       </div>
+      <div class="row" style="align-items:center">
+        <span class="hint">Gear</span>
+        <div class="seg" id="gearSeg" style="flex:1;min-width:190px"></div>
+        <span class="hint" id="downOut" style="font:700 12px var(--num);min-width:96px;text-align:right"></span>
+      </div>
       <div class="row">
         <button class="btn small" id="bench">Bench test</button>
         <button class="btn small" id="demo">Demo</button>
@@ -180,12 +188,30 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
         <div class="field"><span>Function colours, and constant or flashing while active</span>
           <div id="fnColours" style="display:grid;gap:8px"></div>
         </div>
+        <div class="fnrow">
+          <div><b>Startup animation</b><div class="hint">Play the welcome sweep on the shift light and Alcy2 splash when the board powers on.</div></div>
+          <button class="btn toggle" id="bootAnim"></button>
+        </div>
       </div>
     </details>
 
     <details id="secShift">
       <summary><h2>Shift light <small id="sumShift"></small></h2></summary>
       <div class="body">
+        <div class="field"><span>Shift light mode</span>
+          <div class="seg" id="styleSeg"></div>
+          <div id="fillBlock" class="grid2" style="margin-top:4px">
+            <label class="num"><em>Fill up to</em><input id="fillEnd" type="number" step="100" inputmode="numeric"><em>rpm</em></label>
+          </div>
+          <span class="hint" id="styleHint"></span></div>
+        <div class="fnrow">
+          <div><b>Adaptive downshift colours</b><div class="hint">Gears 2–6: bands 1 / 2 / 3 show safe / caution / over-rev downshift. 1st, neutral, clutch and flashing stay untouched.</div></div>
+          <button class="btn toggle" id="adaptGate"></button>
+        </div>
+        <div id="adaptBlock" class="grid2">
+          <label class="num"><em>Yellow from</em><input id="downWarn" type="number" step="100" inputmode="numeric"><em>rpm</em></label>
+          <label class="num"><em>Red over</em><input id="downLimit" type="number" step="100" inputmode="numeric"><em>rpm</em></label>
+        </div>
         <div class="field"><span>Fill direction</span>
           <div class="seg" id="dirSeg"></div></div>
         <div class="field"><span>LEDs per step</span>
@@ -264,7 +290,7 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
 
 <script>
 'use strict';
-/* model:start. Pure: the same frames as firmware/lilygo_display/ZD8_LILYGO_Display/led_settings.h. */
+/* model:start. Pure: the same frames as led_settings.h. */
 const MAX = 20;
 const RAINBOW = 'rainbow';
 function shiftIdx(c){ const a=[]; c.fn.forEach((f,i)=>{ if(f==='shift') a.push(i); }); return a; }
@@ -294,10 +320,27 @@ function bandColours(c){
   });
   return map;
 }
-// the RPM where each step lights: the last step one interval below the flash RPM
+// the RPM where each step lights: progressive counts down from flash, Fill4k fills 1500..fillEnd
+function fillEndAt(c, cold){
+  const flash = cold ? c.rpm.coldFlash : c.rpm.flash;
+  let end = c.shift.fillEnd ?? 4000;
+  if(end > flash - 200) end = flash - 200;
+  if(end < 1500) end = 1500;
+  return end;
+}
 function stepRpms(c, cold){
   const n = steps(c).length, flash = cold ? c.rpm.coldFlash : c.rpm.flash, step = cold ? c.rpm.coldStep : c.rpm.step;
+  if((c.shift.style || 'prog') === 'fill'){
+    const end = fillEndAt(c, cold), start = Math.min(1500, end);
+    const list = Array.from({length:n}, (_,k) => n <= 1 ? end : start + Math.trunc((end - start) * k / (n - 1)));
+    return {flash, list};
+  }
   return {flash, list: Array.from({length:n}, (_,k) => flash - (n - k) * step)};
+}
+function bandSlot(c, idx){
+  const bands = c.shift.bands;
+  if(!bands.length) return idx === 0 ? '#00FF00' : idx === 1 ? '#FFFF00' : '#FF0000';
+  return bands[Math.min(idx, bands.length - 1)].c;
 }
 function hex(h){ const f = n => { const k = (n + h/30) % 12, v = .5 - .5*Math.max(-1, Math.min(k-3, 9-k, 1)); return Math.round(255*v).toString(16).padStart(2,'0'); }; return '#'+f(0)+f(8)+f(4); }
 const resolve = (col, i, n, t) => col === RAINBOW ? hex((t*0.15 + i*360/Math.max(1,n)) % 360) : col;
@@ -305,15 +348,30 @@ const FN_CH = {off:'0', shift:'S', abs:'A', vsc:'V', turnL:'L', turnR:'R'};
 const CH_FN = Object.fromEntries(Object.entries(FN_CH).map(([k,v]) => [v,k]));
 const coldAt = (c, oil) => c.rpm.oilGate && !(oil !== null && oil >= c.rpm.oilTarget);
 // Colours of all 20 LEDs ('#RRGGBB' or null) for rpm and oil (null: no reading), the active functions and t in ms.
-function ledFrame(c, rpm, oil, sig, t){
+function ledFrame(c, rpm, oil, sig, t, gear = 0, downRpm = null){
   const col = Array(MAX).fill(null), st = steps(c);
   if(rpm !== null && Number.isFinite(rpm) && st.length){
     const cold = coldAt(c, oil), r = stepRpms(c, cold), bc = bandColours(c);
     const atFlash = rpm >= r.flash, lit = r.list.filter(v => rpm >= v).length;
     const phaseA = !c.shift.flashHz || Math.floor(t * c.shift.flashHz / 500) % 2 === 0;
+    let uniformCol = null;
+    if(!atFlash){
+      if(c.shift.adaptive && gear >= 2 && gear <= 6 && downRpm !== null && Number.isFinite(downRpm)){
+        const warn = c.shift.downWarn ?? 5500, lim = c.shift.downLimit ?? 6500;
+        uniformCol = downRpm < warn ? bandSlot(c, 0) : downRpm <= lim ? bandSlot(c, 1) : bandSlot(c, 2);
+      } else if((c.shift.style || 'prog') === 'fill'){
+        const end = fillEndAt(c, cold);
+        if(rpm < end) uniformCol = bandSlot(c, 0);
+        else {
+          const span = r.flash > end ? r.flash - end : 1;
+          const frac = (rpm - end) / span;
+          uniformCol = frac < (1/3) ? bandSlot(c, 0) : frac < (2/3) ? bandSlot(c, 1) : bandSlot(c, 2);
+        }
+      }
+    }
     st.forEach((group, si) => group.forEach(i => {
       if(atFlash) col[i] = phaseA ? c.shift.flashA : c.shift.flashB;
-      else if(si < lit) col[i] = c.own[i] || bc[i];
+      else if(si < lit) col[i] = c.own[i] || (uniformCol !== null ? uniformCol : bc[i]);
     }));
   }
   const on = k => { const hz10 = Math.round(c.modes[k] * 10); return !hz10 || Math.floor(t * hz10 / 5000) % 2 === 0; };
@@ -368,7 +426,10 @@ function toText(c){
     'dir=' + c.shift.dir, 'group=' + c.shift.group, 'bands=' + c.shift.bands.map(b => b.n + ':' + colText(b.c)).join(','),
     'fa=' + colText(c.shift.flashA), 'fb=' + colText(c.shift.flashB), 'fhz=' + c.shift.flashHz,
     'rpm=' + c.rpm.flash + ',' + c.rpm.step, 'oil=' + (c.rpm.oilGate ? 1 : 0) + ',' + c.rpm.oilTarget,
-    'cold=' + c.rpm.coldFlash + ',' + c.rpm.coldStep, 'bright=' + c.bright.ratio + ',' + c.bright.curve].join('&');
+    'cold=' + c.rpm.coldFlash + ',' + c.rpm.coldStep, 'bright=' + c.bright.ratio + ',' + c.bright.curve,
+    'style=' + (c.shift.style || 'prog') + ',' + (c.shift.fillEnd ?? 4000),
+    'adapt=' + (c.shift.adaptive ? 1 : 0) + ',' + (c.shift.downWarn ?? 5500) + ',' + (c.shift.downLimit ?? 6500),
+    'boot=' + (c.bootAnim === false ? 0 : 1)].join('&');
 }
 function fromText(s){
   if(!s) return null;
@@ -378,14 +439,19 @@ function fromText(s){
   const n = +m.n, own = m.own.split(',').map(colFrom), hz = m.hz.split(',').map(v => +v / 10);
   while(own.length < MAX) own.push(null);
   const rpm = m.rpm.split(',').map(Number), oil = m.oil.split(','), cold = m.cold.split(',').map(Number), br = m.bright.split(',');
+  const st = m.style ? m.style.split(',') : ['prog', '4000'];
+  const ad = m.adapt ? m.adapt.split(',') : ['0', '5500', '6500'];
   return {
     name: m.name.replace(/\+/g, ' '), count: n, fn: [...m.fn].map(ch => CH_FN[ch]), own,
     colors: {turn: colFrom(m.turn), abs: colFrom(m.abs), vsc: colFrom(m.vsc)},
     modes: {turn: hz[0], abs: hz[1], vsc: hz[2]},
     shift: {dir: m.dir, group: +m.group, bands: m.bands ? m.bands.split(',').map(b => { const [k, c] = b.split(':'); return {n: +k, c: colFrom(c)}; }) : [],
-            flashA: colFrom(m.fa), flashB: colFrom(m.fb), flashHz: +m.fhz},
+            flashA: colFrom(m.fa), flashB: colFrom(m.fb), flashHz: +m.fhz,
+            style: st[0] === 'fill' ? 'fill' : 'prog', fillEnd: +st[1] || 4000,
+            adaptive: ad[0] === '1', downWarn: +ad[1] || 5500, downLimit: +ad[2] || 6500},
     rpm: {flash: rpm[0], step: rpm[1], oilGate: oil[0] === '1', oilTarget: +oil[1], coldFlash: cold[0], coldStep: cold[1]},
     bright: {ratio: +br[0], curve: br[1]},
+    bootAnim: m.boot === undefined ? true : m.boot === '1',
   };
 }
 /* model:end */
@@ -398,7 +464,8 @@ const FN = {
   turnL: {label:'Turn L', tag:'◀'},
   turnR: {label:'Turn R', tag:'▶'},
 };
-const SWATCHES = ['#00FF00','#FFD500','#FFB000','#FF7A00','#E0323C','#A64DFF','#2E7BFF','#7FD4FF','#FFFFFF',RAINBOW];
+const SWATCHES = ['#FF0000','#00FF00','#0000FF','#FFFF00','#00FFFF','#FF00FF','#FF8000','#FFFFFF',RAINBOW];
+const GEAR_RATIOS = [0, 3.626, 2.189, 1.541, 1.213, 1.0, 0.767];
 const DIRS = [['ltr','Left → right'],['rtl','Right → left'],['out','Outside in'],['in','Inside out']];
 const FLASH_HZ = [[0,'Steady'],[4,'4 Hz'],[8,'8 Hz'],[12,'12 Hz']];
 const FN_HZ = [[0,'Constant'],[1.5,'Flash 1.5 Hz'],[3,'3 Hz'],[6,'6 Hz']];
@@ -410,11 +477,13 @@ function standardLayout(n){
 function defaults(){
   return {
     name:'Track', count:20, fn:standardLayout(20), own:Array(20).fill(null),
-    colors:{abs:'#2E7BFF', vsc:'#FFB000', turn:'#00FF00'},
+    colors:{abs:'#0000FF', vsc:'#FF8000', turn:'#00FF00'},
     modes:{...MODE_DEFAULT},
-    shift:{dir:'out', group:2, bands:[{n:6,c:'#00FF00'},{n:6,c:'#FFD500'},{n:2,c:'#E0323C'}], flashA:'#A64DFF', flashB:'#FFFFFF', flashHz:8},
+    shift:{dir:'out', group:2, bands:[{n:6,c:'#00FF00'},{n:6,c:'#FFFF00'},{n:2,c:'#FF0000'}], flashA:'#FF00FF', flashB:'#FFFFFF', flashHz:8,
+           style:'prog', fillEnd:4000, adaptive:false, downWarn:5500, downLimit:6500},
     rpm:{flash:7000, step:250, oilGate:true, oilTarget:80, coldFlash:4500, coldStep:150},
     bright:{ratio:25, curve:'square'},
+    bootAnim:true,
   };
 }
 function ledScale(x){
@@ -431,7 +500,8 @@ let cfg = defaults();
 let saved = toText(cfg);
 let presets = [null, null, null, null];
 let sel = new Set();
-const sim = {rpm:5800, oil:90, knob:.6, sig:{turnL:false,turnR:false,abs:false,vsc:false}, sweep:false, sweepT0:0, demo:null, bench:null};
+const sim = {rpm:5800, oil:90, knob:.6, gear:0, sig:{turnL:false,turnR:false,abs:false,vsc:false}, sweep:false, sweepT0:0, demo:null, bench:null};
+let openRgbKey = null;
 const MODE_TEXT = {live:'Live from the car', off:'Off', demo:'Bench test', show:'Demo'};
 
 function takeBoard(text){
@@ -539,7 +609,9 @@ function frame(t){
       const r = stepRpms(c, coldAt(c, oil)), el = (t - sim.sweepT0) % 5000;
       rpm = r.list[0] - 400 + (r.flash + 300 - r.list[0] + 400) * Math.min(1, el/4000);
     }
-    px = ledFrame(c, rpm, oil, sim.sig, t);
+    const downRpm = sim.gear >= 2 && sim.gear <= 6 ? rpm * (GEAR_RATIOS[sim.gear - 1] / GEAR_RATIOS[sim.gear]) : null;
+    px = ledFrame(c, rpm, oil, sim.sig, t, sim.gear, downRpm);
+    $('downOut').textContent = downRpm !== null ? `G${sim.gear-1}: ${Math.round(downRpm)} rpm` : (sim.gear === 1 ? '1st (base)' : 'Gear off');
   }
   paint(px, c.count);
   const cold = coldAt(c, oil), r = stepRpms(c, cold);
@@ -584,12 +656,37 @@ function seg(el, items, value, onPick){
   el.innerHTML = items.map(([v,l]) => `<button type="button" data-v="${v}" class="${String(v)===String(value)?'on':''}">${esc(l)}</button>`).join('');
   el.onclick = e => { const b = e.target.closest('button'); if(b) onPick(b.dataset.v); };
 }
-function swatches(el, value, onPick, noneLabel){
+function parseRgb(col){
+  if(!col || col === RAINBOW || !/^#[0-9A-Fa-f]{6}$/.test(col)) return [255,255,255];
+  return [parseInt(col.slice(1,3),16), parseInt(col.slice(3,5),16), parseInt(col.slice(5,7),16)];
+}
+function swatches(el, value, onPick, noneLabel, key){
+  const k = key || el.id || el.dataset.k || el.dataset.rgb || '';
+  const rgb = parseRgb(value), isOpen = openRgbKey && openRgbKey === k;
   el.innerHTML = (noneLabel ? `<button type="button" class="chip${value===null?' on':''}" data-c="">${noneLabel}</button>` : '') +
     SWATCHES.map(c => `<button type="button" class="sw${c===value?' on':''}${c===RAINBOW?' rainbow':''}" style="background:${c===RAINBOW?'':c}" data-c="${c}" aria-label="${c===RAINBOW?'Rainbow':c}" title="${c===RAINBOW?'Rainbow':c}"></button>`).join('') +
-    `<input type="color" value="${value && value !== RAINBOW ? value : '#FFFFFF'}" aria-label="Any colour">`;
-  el.onclick = e => { const b = e.target.closest('button'); if(b) onPick(b.dataset.c || null); };
-  el.querySelector('input').oninput = e => onPick(e.target.value.toUpperCase());
+    `<button type="button" class="chip${isOpen?' on':''}" data-rgb-toggle="1">RGB ${value && value !== RAINBOW ? rgb.join(',') : ''}</button>` +
+    (isOpen ? `<div class="rgbbox">${['R','G','B'].map((ch,ci)=>`<div class="rgbrow"><b style="color:${['#FF4444','#44FF44','#4488FF'][ci]}">${ch}</b><input type="range" min="0" max="255" value="${rgb[ci]}" data-ch="${ci}"><input type="number" min="0" max="255" inputmode="numeric" value="${rgb[ci]}" data-ch="${ci}"></div>`).join('')}</div>` : '');
+  el.onclick = e => {
+    const t = e.target.closest('button'); if(!t) return;
+    if(t.dataset.rgbToggle){ openRgbKey = isOpen ? null : k; renderAll(); return; }
+    onPick(t.dataset.c || null);
+  };
+  if(isOpen){
+    const cur = [...rgb];
+    const apply = (ch, val) => {
+      const v = Math.max(0, Math.min(255, Math.round(+val) || 0));
+      cur[ch] = v;
+      el.querySelectorAll(`[data-ch="${ch}"]`).forEach(inp => { if(document.activeElement !== inp) inp.value = v; });
+      const hx = rgbHex(cur[0], cur[1], cur[2]).toUpperCase();
+      const tog = el.querySelector('[data-rgb-toggle]'); if(tog) tog.textContent = 'RGB ' + cur.join(',');
+      onPick(hx, true);
+    };
+    el.querySelectorAll('.rgbbox input').forEach(inp => {
+      inp.oninput = () => apply(+inp.dataset.ch, inp.value);
+      inp.onchange = () => { apply(+inp.dataset.ch, inp.value); renderAll(); };
+    });
+  }
 }
 const tagColour = c => c === RAINBOW ? '#FFD500' : c;
 
@@ -608,7 +705,7 @@ function renderEditbar(){
   $('fnChips').innerHTML = Object.entries(FN).map(([k,v]) => `<button type="button" class="chip${fns.size===1&&fns.has(k)?' on':''}" data-f="${k}">${v.label}</button>`).join('');
   $('fnChips').onclick = e => { const b = e.target.closest('button'); if(!b) return; sel.forEach(i => cfg.fn[i] = b.dataset.f); changed(); };
   const owns = new Set([...sel].map(i => cfg.own[i]));
-  swatches($('ovChips'), owns.size===1 ? [...owns][0] : undefined, c => { sel.forEach(i => cfg.own[i] = c); changed(); }, 'None');
+  swatches($('ovChips'), owns.size===1 ? [...owns][0] : undefined, (c, live) => { sel.forEach(i => cfg.own[i] = c); live ? softChanged() : changed(); }, 'None', 'ov');
 }
 function renderLayout(){
   $('countOut').textContent = cfg.count;
@@ -616,11 +713,24 @@ function renderLayout(){
   $('sumLayout').textContent = `${cfg.count} LEDs, ${shiftIdx(cfg).length} shift`;
   const rows = [['turn','Turn signals'],['abs','ABS'],['vsc','VSC / traction']];
   $('fnColours').innerHTML = rows.map(([k,l]) => `<div class="field"><span>${l}</span><div class="chips" data-k="${k}"></div><div class="seg" data-m="${k}"></div></div>`).join('');
-  $('fnColours').querySelectorAll('.chips').forEach(el => swatches(el, cfg.colors[el.dataset.k], c => { cfg.colors[el.dataset.k] = c; changed(); }));
+  $('fnColours').querySelectorAll('.chips').forEach(el => swatches(el, cfg.colors[el.dataset.k], (c, live) => { cfg.colors[el.dataset.k] = c; live ? softChanged() : changed(); }, null, 'fn_' + el.dataset.k));
   $('fnColours').querySelectorAll('[data-m]').forEach(el => seg(el, FN_HZ, cfg.modes[el.dataset.m], v => { cfg.modes[el.dataset.m] = +v; changed(); }));
+  const bOn = cfg.bootAnim !== false;
+  $('bootAnim').textContent = bOn ? 'On' : 'Off'; $('bootAnim').classList.toggle('on', bOn);
 }
 function renderShift(){
   const s = cfg.shift, sym = s.dir==='out' || s.dir==='in';
+  seg($('styleSeg'), [['prog','Progressive'],['fill','Fill → colour climb']], s.style || 'prog', v => { s.style = v; changed(); });
+  $('fillBlock').hidden = (s.style || 'prog') !== 'fill';
+  if(document.activeElement !== $('fillEnd')) $('fillEnd').value = s.fillEnd ?? 4000;
+  $('styleHint').textContent = (s.style || 'prog') === 'fill'
+    ? `Lights 1-by-1 from 1500 to ${s.fillEnd ?? 4000} rpm, then all shift LEDs stay lit and jump bands 1 → 2 → 3 until flash.`
+    : 'Lights step by step approaching flash RPM.';
+  $('adaptGate').textContent = s.adaptive ? 'On' : 'Off';
+  $('adaptGate').classList.toggle('on', !!s.adaptive);
+  $('adaptBlock').hidden = !s.adaptive;
+  if(document.activeElement !== $('downWarn')) $('downWarn').value = s.downWarn ?? 5500;
+  if(document.activeElement !== $('downLimit')) $('downLimit').value = s.downLimit ?? 6500;
   seg($('dirSeg'), DIRS, s.dir, v => { s.dir = v; if((v==='out'||v==='in') && s.group % 2) s.group = 2; changed(); });
   const groups = sym ? [[2,'2 (a pair)'],[4,'4'],[6,'6']] : [[1,'1'],[2,'2'],[3,'3'],[4,'4']];
   seg($('groupSeg'), groups, s.group, v => { s.group = +v; changed(); });
@@ -631,13 +741,13 @@ function renderShift(){
       <button class="btn small" data-a="x" aria-label="Remove band">✕</button>
       <div class="chips" data-sw></div></div>`).join('');
   $('bands').querySelectorAll('.band').forEach(row => {
-    const b = s.bands[+row.dataset.i];
-    swatches(row.querySelector('[data-sw]'), b.c, c => { b.c = c; changed(); });
+    const idx = +row.dataset.i, b = s.bands[idx];
+    swatches(row.querySelector('[data-sw]'), b.c, (c, live) => { b.c = c; live ? softChanged() : changed(); }, null, 'band_' + idx);
     row.querySelectorAll('[data-a]').forEach(btn => btn.onclick = () => {
       const a = btn.dataset.a;
       if(a==='+') b.n = Math.min(MAX, b.n + 1);
       if(a==='-') b.n = Math.max(1, b.n - 1);
-      if(a==='x') s.bands.splice(+row.dataset.i, 1);
+      if(a==='x') s.bands.splice(idx, 1);
       changed();
     });
   });
@@ -645,11 +755,11 @@ function renderShift(){
   $('bandTotal').innerHTML = total === need ? `<span class="ok">${total} of ${need} shift LEDs coloured</span>`
     : total < need ? `<span class="warn">${total} of ${need}: the last ${need-total} take the last band's colour</span>`
     : `<span class="warn">${total} of ${need}: the extra ${total-need} are not used</span>`;
-  swatches($('flashA'), s.flashA, c => { s.flashA = c || '#FFFFFF'; changed(); });
-  swatches($('flashB'), s.flashB, c => { s.flashB = c; changed(); }, 'None');
+  swatches($('flashA'), s.flashA, (c, live) => { s.flashA = c || '#FFFFFF'; live ? softChanged() : changed(); }, null, 'flashA');
+  swatches($('flashB'), s.flashB, (c, live) => { s.flashB = c; live ? softChanged() : changed(); }, 'None', 'flashB');
   seg($('flashSeg'), FLASH_HZ, s.flashHz, v => { s.flashHz = +v; changed(); });
   const dirLabel = DIRS.find(d => d[0]===s.dir)[1].toLowerCase();
-  $('sumShift').textContent = `${dirLabel}, ${s.group} per step`;
+  $('sumShift').textContent = `${(s.style==='fill'?'fill '+s.fillEnd+', ':'')}${s.adaptive?'adaptive, ':''}${dirLabel}, ${s.group} per step`;
 }
 function stepList(el, c, cold){
   const r = stepRpms(c, cold);
@@ -718,7 +828,11 @@ function renderPresets(){
   renderBoard();
 }
 
-function renderAll(){ renderStrip(); renderEditbar(); renderLayout(); renderShift(); renderRpm(); renderBright(); renderPresets(); }
+function renderGearSeg(){
+  seg($('gearSeg'), [[0,'Off'],[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5'],[6,'6']], sim.gear, v => { sim.gear = +v; renderGearSeg(); });
+}
+function softChanged(){ if(sim.demo && !sim.demo.label) sim.demo.cfg = cfg; renderPresets(); }
+function renderAll(){ renderGearSeg(); renderStrip(); renderEditbar(); renderLayout(); renderShift(); renderRpm(); renderBright(); renderPresets(); }
 function changed(full){ if(full) sel.clear(); if(sim.demo && !sim.demo.label) sim.demo.cfg = cfg; renderAll(); }
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1600); }
 /* ---------- events ---------- */
@@ -740,6 +854,11 @@ const LIMITS = {flash:[1000,9000], step:[25,2000], oilTarget:[20,150], coldFlash
 for(const k of Object.keys(LIMITS))
   $(k).onchange = () => { const v = Math.round(+$(k).value); if(Number.isFinite(v)) cfg.rpm[k] = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], v)); changed(); };
 $('oilGate').onclick = () => { cfg.rpm.oilGate = !cfg.rpm.oilGate; changed(); };
+$('bootAnim').onclick = () => { cfg.bootAnim = !(cfg.bootAnim !== false); changed(); };
+$('adaptGate').onclick = () => { cfg.shift.adaptive = !cfg.shift.adaptive; changed(); };
+$('fillEnd').onchange = () => { const v = Math.round(+$('fillEnd').value); if(Number.isFinite(v)) cfg.shift.fillEnd = Math.max(1500, Math.min(8000, v)); changed(); };
+$('downWarn').onchange = () => { const v = Math.round(+$('downWarn').value); if(Number.isFinite(v)) cfg.shift.downWarn = Math.max(2000, Math.min(cfg.shift.downLimit ?? 6500, v)); changed(); };
+$('downLimit').onchange = () => { const v = Math.round(+$('downLimit').value); if(Number.isFinite(v)) cfg.shift.downLimit = Math.max(cfg.shift.downWarn ?? 5500, Math.min(9000, v)); changed(); };
 $('ratio').oninput = () => { cfg.bright.ratio = +$('ratio').value; changed(); };
 $('rpm').oninput = () => { sim.rpm = +$('rpm').value; sim.sweep = false; $('sweep').classList.remove('on'); };
 $('oil').oninput = () => { sim.oil = +$('oil').value; renderRpm(); };

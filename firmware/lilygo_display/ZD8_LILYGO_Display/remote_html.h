@@ -373,6 +373,13 @@ h1{font-size:19px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
       <span id="readOmitted" class="romit" hidden></span>
       <span id="readAge" class="rage"></span>
     </div>
+    <div id="fuelModelBox" class="card" hidden style="padding:10px 12px;display:grid;gap:6px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="label">Fuel model (thermal + slosh)</span>
+        <span id="fuelModelFlags" class="rage"></span>
+      </div>
+      <div id="fuelModelGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px 12px;font-size:13px"></div>
+    </div>
     <details id="rawBox" class="card rawbox">
       <summary><span class="label">Raw CAN frames</span><span id="rawCount" class="rage">—</span></summary>
       <div class="rawwrap">
@@ -854,6 +861,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     rMsg: $('readMsg'), rOmit: $('readOmitted'), rAge: $('readAge'), rGroups: $('readGroups'),
     gBox: $('gameBox'), gCv: $('gameCv'), gNote: $('gameNote'),
     rLive: $('readLive'), rawBox: $('rawBox'), rawCount: $('rawCount'), rawBody: $('rawBody'), rawEmpty: $('rawEmpty'),
+    fuelBox: $('fuelModelBox'), fuelFlags: $('fuelModelFlags'), fuelGrid: $('fuelModelGrid'),
   };
 
   const segs = [];
@@ -1037,7 +1045,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
       const vals = decodeGroup(id, best.hex, id === '13c' ? wheels : null);
       dec[id] = vals ? { ok: true, age: best.age, vals: vals } : { ok: false };
     });
-    st.rd = { t0: started, at: Date.now(), rows: p.rows, omitted: p.omitted, bad: p.bad, dec: dec, seq: ++st.rdSeq };
+    st.rd = { t0: started, at: Date.now(), rows: p.rows, omitted: p.omitted, bad: p.bad, dec: dec, fuel: j.fuel || null, seq: ++st.rdSeq };
     st.rdErr = '';
   }
   function readFail(msg) { st.rd = null; st.rdErr = msg; }
@@ -1285,7 +1293,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     if (st.inflight || document.hidden) return;
     const c = st.conf;
     if (c && st.wantPage === c.page) st.wantPage = null;
-    // v0.5.22: while the knob rules, even the same level is sent: it is the manual override.
+    // while the knob rules, even the same level is sent: it is the manual override.
     if (c && st.wantBright === c.brightness && !knobOn()) st.wantBright = null;
     if (st.wantPage !== null) { send('page', st.wantPage); return; }
     if (st.wantBright !== null) {
@@ -1630,6 +1638,27 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
     setText(el.rAge, R ? R.rows.length + ' IDs' + (R.bad ? ' · ' + R.bad + ' malformed ignored' : '') +
       ' · updated ' + ageStr(now - R.at) + ' ago' : '');
 
+    const fm = R && R.fuel && typeof R.fuel === 'object' ? R.fuel : null;
+    if (el.fuelBox) {
+      el.fuelBox.hidden = !fm;
+      if (fm) {
+        const flags = [];
+        if (fm.slosh) flags.push('SLOSH');
+        if (fm.toppedOff) flags.push('TOPPED OFF');
+        flags.push('NVS saves: ' + (fm.saves || 0));
+        setText(el.fuelFlags, flags.join(' · '));
+        const items = [
+          ['Flow', Number(fm.flowLh || 0).toFixed(2) + ' L/h'],
+          ['Drive used', Number(fm.driveUsedL || 0).toFixed(3) + ' L'],
+          ['Trip used', Number(fm.tripUsedL || 0).toFixed(3) + ' L'],
+          ['Remaining', fm.valid ? Number(fm.remainingL).toFixed(2) + ' L' : '--'],
+          ['At 15 °C', fm.valid ? Number(fm.remaining15CL).toFixed(2) + ' L' : '--'],
+          ['Startup drift', fm.valid ? (Number(fm.startupDriftL || 0) >= 0 ? '+' : '') + Number(fm.startupDriftL || 0).toFixed(2) + ' L' : '--'],
+        ];
+        el.fuelGrid.innerHTML = items.map(([k, v]) => '<div><div class="label" style="font-size:10px">' + k + '</div><div style="font-weight:700">' + v + '</div></div>').join('');
+      }
+    }
+
     if (CAT) CAT.keys.forEach((k) => {
       const f = CAT.fields[k];
       const r = rowEl[k];
@@ -1748,7 +1777,7 @@ return { draw: render, targetRpm: targetRpm, ceil: SC.CEIL };
       el.range.setAttribute('aria-valuetext', 'Unknown');
     }
     const sh = shiftState();
-    const slide = on;   // v0.5.22: the slider always works; moving it overrides the knob
+    const slide = on;   // the slider always works; moving it overrides the knob
     el.range.disabled = !slide;
     el.slider.classList.toggle('off', !slide);
     el.down.disabled = !slide || want === null || want <= 1;

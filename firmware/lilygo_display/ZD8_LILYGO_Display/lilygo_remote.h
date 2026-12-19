@@ -4,22 +4,23 @@
 #include <cstring>
 #include <cmath>
 #include "can_readings.h"
+#include "fuel_model.h"
 #include "gen2_decoder.h"
 #include "raijin_model.h"
 
 namespace lilygo {
-// The Raijin slot (slug "raijin") shows Alcy2, the anime gauge, in place of Alcy1 on the LCD.
+// the Raijin slot (slug "raijin") shows Alcy2, the anime gauge, in place of the Alcy1 game.
 enum class Page { Overview, Gear, Raijin, Tach };
 enum class Source { Gateway, Usb, Demo };
-// v0.5.22: Live drives the strip from the car data with the saved LED settings (the start mode), Show runs
+// Live drives the strip from the car data with the saved LED settings (the start mode), Show runs
 // the function demo. Demo is the v0.5.4 bench test (shiftlight::demo); its name stays "demo" for older pages.
 enum class Leds { Off, Demo, Live, Show };
 struct Controls {
-  Page page = Page::Raijin;     // v0.5.22: Alcy2 is the default startup page
+  Page page = Page::Raijin;     // v0.5.22: Alcy2 is the start page
   uint8_t brightness = 12;
   bool knob = true;         // v0.5.4: the GPIO1 knob sets screen and LED brightness (off: the phone slider does);
-                            // Knob is on by default; the phone slider is a saved manual override
-  Leds leds = Leds::Live;   // v0.5.4: shift light bench strip, off or looping demo; v0.5.22: live by default
+                            // on by default, the phone slider is a saved manual override
+  Leds leds = Leds::Live;   // v0.5.4: shift light bench strip, off or looping demo; live by default
 };
 // v0.5.4 shift light bench readings, measured by the display loop.
 struct Shift {
@@ -34,10 +35,11 @@ struct Status {
   Source source = Source::Gateway;
   raijin::View view;
   zd8::gen2::Reading fuelPercent;
+  zd8::fuel::View fuel;
   Shift shift;
 };
 
-// v0.5.22: the knob position the phone slider stands for while it overrides the knob (1 = LEDs off, 16 = full).
+// the knob position the phone slider stands for while it overrides the knob (1 = LEDs off, 16 = full).
 inline float sliderX(uint8_t brightness) {
   const unsigned b = brightness < 1 ? 1u : brightness > 16 ? 16u : brightness;
   return float(b - 1) / 15.f;
@@ -51,7 +53,7 @@ inline const char* sourceName(Source source) {
   }
 }
 
-// v0.5.22 cruise stalk: up steps back, down steps on, in the order Overview, Gear, Raijin (Alcy2), Tach, wrapping.
+// cruise stalk: up steps back, down steps on, in the order Overview, Gear, Raijin (Alcy2), Tach, wrapping.
 inline Page stepPage(Page page, int step) {
   const int n = 4, i = (int(page) + (step % n) + n) % n;
   return Page(i);
@@ -95,7 +97,9 @@ inline void stateJson(const Status& state, char (&json)[kStateJsonSize]) {
   const auto& v=state.view;
   char rpm[16], speed[16], pedal[16], brake[16], oil[16], coolant[16];
   char litres[16]="null", fuelAge[16]="null";
-  if (std::isfinite(state.fuelPercent.value)) {
+  if (state.fuel.remainingValid) {
+    std::snprintf(litres,sizeof(litres),"%.1f",double(state.fuel.remainingL));
+  } else if (std::isfinite(state.fuelPercent.value)) {
     // Same nominal 50 L tank estimate used by the Waveshare Overview.
     std::snprintf(litres,sizeof(litres),"%.1f",state.fuelPercent.value * 0.5);
   }
@@ -164,8 +168,17 @@ template<class Send> bool readingsJson(const Status& state, const zd8::CanReadin
     const auto& v=readings.wheelKmh;
     std::snprintf(wheels,sizeof(wheels),"[%.2f,%.2f,%.2f,%.2f]",v[0],v[1],v[2],v[3]);
   }
-  const int tail=std::snprintf(chunk,sizeof(chunk),"],\"omitted\":%lu,\"wheels\":%s}",
-      static_cast<unsigned long>(readings.omitted),wheels);
+  const auto& fm=state.fuel;
+  const int tail=std::snprintf(chunk,sizeof(chunk),
+      "],\"omitted\":%lu,\"wheels\":%s,"
+      "\"fuel\":{\"valid\":%s,\"flowLh\":%.2f,\"driveUsedL\":%.3f,\"tripUsedL\":%.3f,"
+      "\"remainingL\":%.2f,\"remaining15CL\":%.2f,\"startupDriftL\":%.2f,"
+      "\"slosh\":%s,\"toppedOff\":%s,\"saves\":%lu}}",
+      static_cast<unsigned long>(readings.omitted),wheels,
+      fm.remainingValid?"true":"false",double(fm.flowLhSmooth),double(fm.driveUsedL),
+      double(fm.tripUsedL),double(fm.remainingL),double(fm.remaining15CL),
+      double(fm.startupDriftTempCompL),fm.sloshAlert?"true":"false",
+      fm.toppedOff?"true":"false",static_cast<unsigned long>(fm.saveCount));
   return tail>0 && size_t(tail)<sizeof(chunk) && send(chunk,size_t(tail));
 }
 
@@ -255,7 +268,7 @@ inline bool setControl(Controls& controls, const char* body) {
     if (*digits >= '0' && *digits <= '9') level = level * 10 + unsigned(*digits++ - '0');
     if (*digits || level > 16) return false;
     controls.brightness = uint8_t(level);
-    controls.knob = false;   // v0.5.22: moving the slider overrides the knob until knob=on
+    controls.knob = false;   // moving the slider overrides the knob until knob=on
     return true;
   } else if (!std::strcmp(body, "knob=on") || !std::strcmp(body, "knob=off")) {
     controls.knob = body[6] == 'n';

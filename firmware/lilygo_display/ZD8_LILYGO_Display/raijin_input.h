@@ -1,6 +1,7 @@
 #pragma once
 #include "capture_protocol.h"
 #include "can_readings.h"
+#include "fuel_model.h"
 #include "gen2_decoder.h"
 #include "raijin_model.h"
 #include "stalk_control.h"
@@ -23,16 +24,26 @@ inline bool decodeSample(const zd8::Frame& frame,Sample& out){
 class Receiver {
   uint32_t previous=0;Time extended=0,offset=0;bool valid=false;
   zd8::gen2::State fuelDecoder;
-  // Turn signals for the shift light strip (candidates):
+  // turn signals for the shift light strip (candidates, docs/can-signals.md):
   // 0x390 byte 6 bit 2 (left) and bit 3 (right) pulse with the lamps; 0x3AE byte 3 bits 4-6 give the
   // mode (0 off, 1 left, 3 right, 5 hazards).
   Time leftAt=missingTime,rightAt=missingTime,modeAt=missingTime;int indicator=-1;
+  // v0.5.25: ABS (0x139 B4.4), TC (0x139 B4.5), EyeSight BRAKE warning (0x322 B1.7)
+  Time absAt=missingTime,tcAt=missingTime,brakeWarnAt=missingTime;
 public:
   zd8::SequenceTracker sequence{};
   zd8::CanReadings readings;
   stalk::Control stalk;   // cruise stalk presses for the display (stalk_control.h)
-  void reset(){sequence={};previous=0;extended=offset=0;valid=false;fuelDecoder={};readings.reset();clearTurns();stalk.reset();}
+  zd8::fuel::Model fuel;  // v0.5.25 slosh-rejected fuel model with thermal compensation
+  void reset(){sequence={};previous=0;extended=offset=0;valid=false;fuelDecoder={};readings.reset();clearTurns();clearAlerts();stalk.reset();}
   void clearTurns(){leftAt=rightAt=modeAt=missingTime;indicator=-1;}
+  void clearAlerts(){absAt=tcAt=brakeWarnAt=missingTime;}
+  void beginFuel(const zd8::fuel::SavedState& saved,bool allowPersist=true){fuel.begin(saved,allowPersist);}
+  const zd8::fuel::View& fuelView() const {return fuel.view();}
+  bool consumeFuelSave(zd8::fuel::SavedState& out){return fuel.consumeSaveRequest(out);}
+  bool absActive(Time now) const {return absAt!=missingTime&&now>=absAt&&now-absAt<=250;}
+  bool tcActive(Time now) const {return tcAt!=missingTime&&now>=tcAt&&now-tcAt<=250;}
+  bool eyesightBrake(Time now) const {return brakeWarnAt!=missingTime&&now>=brakeWarnAt&&now-brakeWarnAt<=350;}
   // A side is active while the mode (fresh within 1 s) names it, or for 800 ms after its lamp bit was last
   // set, so the LED holds through the lamp's off phase. Without car data both are off.
   struct Turns{bool left=false,right=false;};
@@ -69,7 +80,7 @@ public:
     previous=p.uptime_ms;
     const bool ready=(p.flags&(zd8::kCanReady|zd8::kSourceSeen))==(zd8::kCanReady|zd8::kSourceSeen)
       &&p.health[zd8::DriverState]==1;
-    if(freshSession||(valid&&!ready)){state.resetLink();fuelDecoder={};readings.reset();clearTurns();stalk.reset();}
+    if(freshSession||(valid&&!ready)){state.resetLink();fuelDecoder={};readings.reset();clearTurns();clearAlerts();stalk.reset();}
     valid=ready;state.packet(rx,queueLoss||sequence.gaps!=gaps);
     if(ready)for(unsigned i=0;i<p.count;++i){
       const auto& f=p.frames[i];
@@ -78,9 +89,19 @@ public:
       const Time sampleAt=extended+offset-age;
       readings.observe(f,sampleAt);
       stalk.observe(f,sampleAt);   // 0x146 stalk and 0x241 cruise main; 0x241 still goes on to decodeSample
+      if(!f.flags&&f.dlc==8){
+        fuel.ingest(f,uint32_t(sampleAt));
+        if(f.id==0x139){
+          if(f.data[4]&0x10u)absAt=std::max(absAt,sampleAt);
+          if(f.data[4]&0x20u)tcAt=std::max(tcAt,sampleAt);
+        } else if(f.id==0x322&&(f.data[1]&0x80u)){
+          brakeWarnAt=std::max(brakeWarnAt,sampleAt);
+        }
+      }
       if(f.id==0x390&&!f.flags&&f.dlc==8){
         if(f.data[6]&4)leftAt=std::max(leftAt,sampleAt);
         if(f.data[6]&8)rightAt=std::max(rightAt,sampleAt);
+        fuelDecoder.ingest(f,p.uptime_ms,uint32_t(extended+offset));
         continue;
       }
       if(f.id==0x3ae&&!f.flags&&f.dlc==8){

@@ -2,6 +2,17 @@
 
 What changed in each update, newest first. The firmware versions are in each sketch's first line.
 
+## 2026-12-19: LILYGO v0.5.25, ZD8 dash clip brackets, wireless latency benchmark & CAN findings
+
+- **LILYGO display v0.5.25:**
+  - **Power-on startup animations** (persistent `On / Off` toggle in `/leds` under **Strip**, backwards-compatible with saved NVS): 20-LED welcome sweep (dual yellow sweeps → accelerating 1-by-1 medium-white stack → `100%` white collision → full RED shockwave → dim-off) + Alcy2 random-angle `"Hi~!"` boot splash and slide-in on the LCD.
+  - **Live ABS, TC & EyeSight alerts:** `0x139` ABS (`B4.4`) & TC (`B4.5`) drive shift-light channels and Alcy2 blue/orange dialogue boxes (`1.2 s` hold); `0x322 B1.7` renders a global red EyeSight `BRAKE` center overlay across all pages.
+  - **Shift-light modes & pure RGB controls (`/leds`):** added `Fill4k` (1-by-1 fill to 4,000 rpm then full-bar colour climb), **Adaptive Downshift** colour mode (gears 2–6 colour-coded by predicted downshift RPM; 1st, neutral, clutch and shift-flash untouched), pure RGB swatches with direct `R/G/B` sliders, and one-time Slot 4 `Adaptive` preset seed.
+  - **Slosh-rejected fuel model & live `AIR` fix:** added `fuel_model.h` (thermal compensation, slosh rejection, NVS save on parking brake), fixed live `AIR --` (`0x390 B4`), added **Add Flag** button to the phone `.ZD8` logger, and expanded phone Readings to 93 decoded signals.
+- **Mechanical (`mechanical/SL1-20-ReV1/`):** added two clip-on ZD8 dash mounting brackets (STEP) — full height (`SL1-ZD8-DashClip-ReV1.step`) and lower LEDs-only height (`SL1-ZD8-DashClip-LEDsOnlyHeight.step`) — with dash-scrape and GR86-unverified disclaimers.
+- **Wireless latency benchmark (`docs/analysis/wireless-latency-vs-oem.md`):** 240 fps relative latency measurements (wireless phone web page leads the OEM BRZ digital cluster by `25–29 ms` throttle onset, `46–54 ms` peak, `79–83 ms` release, and `25–29 ms` at `1,000 rpm` / `42–63 ms` at peak) plus 50-minute in-car stability (`0.73–0.82%` loss at `200 pkts/s`, `99.93–99.94% <= 25 ms`).
+- **CAN bus reference (`docs/can-signals.md`):** added winter-correlated ABS, TC/VSC intervention & torque cap, TC/VSC OFF modes, upgraded `0x13C` wheel-corner separation up to `113.5 km/h`, `0x118` EPS assist curve & unit temperature, live `0x390 B4` air temperature, EyeSight/BSM/fuel-flow/odometer candidates, A/C clutch unverified caveat, and parked trunk-load negative ride-height result (+ 57th ASC ID `0x641`).
+
 ## 2026-12-15: SL1-20-ReV1 shift light housing (STEP) and LILYGO v0.5.23
 
 - **Mechanical (`mechanical/SL1-20-ReV1/`):** released 5-part 3D-printable STEP enclosure for the LILYGO T-Display-S3, 20-LED APA102 shift light strip, 20-channel clear light guide, and brightness potentiometer (`BRT`), plus front/rear/exploded CAD renders. Built and road-tested in the car.
