@@ -7,10 +7,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <!--
   LILYGO phone LED settings for the shift light strip, up to 20 APA102 LEDs, served at /leds.
-  From the prototype tools/phone-leds.html. The board keeps the settings and four presets in
-  its settings flash (GET and POST /api/leds); the strip mode goes through /api/control (leds=live|off|demo).
-  Demo and Test send the settings to try (op=try) without saving them. The preview draws the same frames as
-  the board (led_settings.h). Opened as a file it is a preview.
+  The board keeps the settings and four presets in its settings flash (GET and POST /api/leds); the strip
+  mode goes through /api/control (leds=live|off|demo). Demo and Test send the settings to try (op=try)
+  without saving them. Opened as a file it is a preview.
 -->
 <style>
 :root{
@@ -135,12 +134,13 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
       </div>
       <div class="strip" id="strip"></div>
       <div class="tags" id="tags"></div>
-      <div class="hint" id="selHint"><b>Every LED dot above is a button.</b> Tap one to pick it, tap more to pick several, or pick one and tap <b>All shift</b>. Then choose what they do (Off, Shift, ABS, VSC, Turn L, Turn R) and, if you like, their own colour. Tap a picked dot again to drop it, and <b>Done</b> when finished. Changes show here at once; <b>Save to board</b> sends them to the strip.</div>
+      <div class="hint" id="selHint"><b>Every LED dot above is a button.</b> Tap one to pick it, tap more to pick several, or pick one and tap <b>All shift</b>. Then choose what they do (Off, Shift, Distance, Turn L/R, BSM L/R, ABS, TC, Brake) and, if you like, their own colour. Tap a picked dot again to drop it, and <b>Done</b> when finished. Changes show here at once; <b>Save to board</b> sends them to the strip.</div>
       <div class="editbar" id="editbar" hidden>
         <div style="display:flex;justify-content:space-between;align-items:center">
           <b id="selCount"></b>
           <div class="row">
             <button class="btn small" id="selShift">All shift</button>
+            <button class="btn small" id="selDist">All dist</button>
             <button class="btn small" id="selNone">Done</button>
           </div>
         </div>
@@ -152,6 +152,7 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
       <div class="sim">
         <label for="rpm">RPM</label><input id="rpm" type="range" min="0" max="8000" step="50" value="5800"><output id="rpmOut"></output>
         <label for="oil">Oil</label><input id="oil" type="range" min="20" max="130" step="1" value="90"><output id="oilOut"></output>
+        <label for="distSim">Distance</label><input id="distSim" type="range" min="1" max="15" step="1" value="15"><output id="distOut"></output>
         <label for="knob">Knob</label><input id="knob" type="range" min="0" max="100" step="1" value="60"><output id="knobOut"></output>
       </div>
       <div class="row" style="align-items:center">
@@ -164,8 +165,15 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
         <button class="btn small" id="demo">Demo</button>
         <button class="btn small" id="sweep">Sweep</button>
         <button class="btn small toggle" data-sig="turnL">◀ Turn</button>
+        <button class="btn small toggle" data-sig="ldwL">LDW L</button>
+        <button class="btn small toggle" data-sig="bsmLAdj">BSM L</button>
+        <button class="btn small toggle" data-sig="bsmLApp">L Fast</button>
         <button class="btn small toggle" data-sig="abs">ABS</button>
-        <button class="btn small toggle" data-sig="vsc">VSC</button>
+        <button class="btn small toggle" data-sig="brake">Brake</button>
+        <button class="btn small toggle" data-sig="vsc">TC</button>
+        <button class="btn small toggle" data-sig="bsmRApp">R Fast</button>
+        <button class="btn small toggle" data-sig="bsmRAdj">BSM R</button>
+        <button class="btn small toggle" data-sig="ldwR">LDW R</button>
         <button class="btn small toggle" data-sig="turnR">Turn ▶</button>
       </div>
     </div>
@@ -183,7 +191,7 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
             <button class="btn" id="countUp">+</button>
             <button class="btn small" id="autoLayout" style="margin-left:auto">Standard layout</button>
           </div>
-          <span class="hint">Standard: turn signal at each edge, ABS and VSC inside them, one LED left dark on each side, the rest shift light. It is only a starting point: tap any LED dot in Preview to give it another job or switch it off.</span>
+          <span class="hint">Standard: BSM L, ABS, 16 shift, TC, BSM R. Tap any LED dot in Preview to give it another job or switch it off.</span>
         </div>
         <div class="field"><span>Function colours, and constant or flashing while active</span>
           <div id="fnColours" style="display:grid;gap:8px"></div>
@@ -192,6 +200,14 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
           <div><b>Startup animation</b><div class="hint">Play the welcome sweep on the shift light and Alcy2 splash when the board powers on.</div></div>
           <button class="btn toggle" id="bootAnim"></button>
         </div>
+      </div>
+    </details>
+
+    <details id="secBsm">
+      <summary><h2>Blind spot (BSM) <small id="sumBsm"></small></h2></summary>
+      <div class="body">
+        <span class="hint">Left and right BSM LEDs run independently from 0x228 (including RCTA in reverse). Same-side turn signal or lane departure (LDW) flashes whichever BSM colour is active.</span>
+        <div id="bsmColours" style="display:grid;gap:10px"></div>
       </div>
     </details>
 
@@ -205,12 +221,16 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
           </div>
           <span class="hint" id="styleHint"></span></div>
         <div class="fnrow">
-          <div><b>Adaptive downshift colours</b><div class="hint">Gears 2–6: bands 1 / 2 / 3 show safe / caution / over-rev downshift. 1st, neutral, clutch and flashing stay untouched.</div></div>
+          <div><b>Adaptive downshift colours</b><div class="hint">Gears 2–6: each LED shows Green / Yellow / Red for its own downshift RPM, so you clear Red LEDs cleanly while braking. 1st, neutral, clutch and flashing stay untouched.</div></div>
           <button class="btn toggle" id="adaptGate"></button>
         </div>
         <div id="adaptBlock" class="grid2">
           <label class="num"><em>Yellow from</em><input id="downWarn" type="number" step="100" inputmode="numeric"><em>rpm</em></label>
           <label class="num"><em>Red over</em><input id="downLimit" type="number" step="100" inputmode="numeric"><em>rpm</em></label>
+        </div>
+        <div class="fnrow">
+          <div><b>1st gear adaptive flash</b><div class="hint">Only in 1st gear: flashes early based on live RPM climb rate so 1→2 doesn't bounce the limiter; gears 2–6 stay fixed.</div></div>
+          <button class="btn toggle" id="g1LeadGate"></button>
         </div>
         <div class="field"><span>Fill direction</span>
           <div class="seg" id="dirSeg"></div></div>
@@ -227,6 +247,37 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
           <span class="hint">Colour 1</span><div class="chips" id="flashA"></div>
           <span class="hint">Colour 2 (None = off, a plain blink)</span><div class="chips" id="flashB"></div>
           <span class="hint">Rate</span><div class="seg" id="flashSeg"></div>
+        </div>
+      </div>
+    </details>
+
+    <details id="secDist">
+      <summary><h2>Distance bar <small id="sumDist"></small></h2></summary>
+      <div class="body">
+        <div class="field"><span>Fill direction</span>
+          <div class="seg" id="distDirSeg"></div></div>
+        <div class="field"><span>LEDs per step</span>
+          <div class="seg" id="distGroupSeg"></div>
+          <span class="hint" id="distGroupHint"></span></div>
+        <div class="field"><span>EyeSight lead-car range (14 = far, 1 = closest, 15 = clear)</span>
+          <div class="grid2">
+            <label class="num"><em>Start at</em><input id="distStart" type="number" min="2" max="14" step="1" inputmode="numeric"></label>
+            <label class="num"><em>Flash at</em><input id="distFlash" type="number" min="1" max="14" step="1" inputmode="numeric"></label>
+          </div></div>
+        <div class="fnrow">
+          <div><b>Flash on EyeSight BRAKE</b><div class="hint">Flash all Distance LEDs when EyeSight pre-collision BRAKE (0x322 B4==0x02) fires.</div></div>
+          <button class="btn toggle" id="distBrakeFlash"></button>
+        </div>
+        <div class="field"><span>Colour bands, in the order the LEDs light</span>
+          <div id="distBands" style="display:grid;gap:8px"></div>
+          <div class="row" style="align-items:center">
+            <button class="btn small" id="addDistBand">Add band</button>
+            <span class="hint" id="distBandTotal"></span>
+          </div></div>
+        <div class="field"><span>At or closer than Flash at (or BRAKE), the distance LEDs alternate between two colours</span>
+          <span class="hint">Colour 1</span><div class="chips" id="distFlashA"></div>
+          <span class="hint">Colour 2 (None = off, a plain blink)</span><div class="chips" id="distFlashB"></div>
+          <span class="hint">Rate</span><div class="seg" id="distFlashSeg"></div>
         </div>
       </div>
     </details>
@@ -293,33 +344,39 @@ textarea{width:100%;min-height:90px;background:#050607;color:var(--dim);border:1
 /* model:start. Pure: the same frames as led_settings.h. */
 const MAX = 20;
 const RAINBOW = 'rainbow';
-function shiftIdx(c){ const a=[]; c.fn.forEach((f,i)=>{ if(f==='shift') a.push(i); }); return a; }
+const TURN_SYNC = 25.5;
+const idxOf = (c, target) => { const a=[]; c.fn.forEach((f,i)=>{ if(f===target) a.push(i); }); return a; };
+const shiftIdx = c => idxOf(c, 'shift');
+const distIdx = c => idxOf(c, 'dist');
 // LED indices in the order they light, grouped into steps
-function steps(c){
-  const s = shiftIdx(c), g = c.shift.group, out = [];
-  if(c.shift.dir==='ltr' || c.shift.dir==='rtl'){
-    const order = c.shift.dir==='ltr' ? s : [...s].reverse();
+function stepsFor(c, target, dir, g){
+  const s = idxOf(c, target), out = [];
+  if(dir==='ltr' || dir==='rtl'){
+    const order = dir==='ltr' ? s : [...s].reverse();
     for(let i=0;i<order.length;i+=g) out.push(order.slice(i,i+g));
   } else {
     const pairs = [];
     for(let a=0,b=s.length-1;a<=b;a++,b--) pairs.push(a===b ? [s[a]] : [s[a],s[b]]);
-    if(c.shift.dir==='in') pairs.reverse();
+    if(dir==='in') pairs.reverse();
     const per = Math.max(1, g/2);
     for(let i=0;i<pairs.length;i+=per) out.push(pairs.slice(i,i+per).flat());
   }
   return out;
 }
-// colour of each shift LED from the bands, counted in lighting order
-function bandColours(c){
+const steps = c => stepsFor(c, 'shift', c.shift.dir, c.shift.group);
+const distSteps = c => stepsFor(c, 'dist', c.dist.dir, c.dist.group);
+function bandsMap(stepList, bandList){
   const map = {}; let k = 0;
-  const bands = c.shift.bands.length ? c.shift.bands : [{n:MAX,c:'#FFFFFF'}];
-  steps(c).flat().forEach(i=>{
+  const bands = bandList.length ? bandList : [{n:MAX,c:'#FFFFFF'}];
+  stepList.flat().forEach(i=>{
     let acc = 0, col = bands[bands.length-1].c;
     for(const b of bands){ acc += b.n; if(k < acc){ col = b.c; break; } }
     map[i] = col; k++;
   });
   return map;
 }
+const bandColours = c => bandsMap(steps(c), c.shift.bands);
+const distBandColours = c => bandsMap(distSteps(c), c.dist.bands);
 // the RPM where each step lights: progressive counts down from flash, Fill4k fills 1500..fillEnd
 function fillEndAt(c, cold){
   const flash = cold ? c.rpm.coldFlash : c.rpm.flash;
@@ -344,41 +401,89 @@ function bandSlot(c, idx){
 }
 function hex(h){ const f = n => { const k = (n + h/30) % 12, v = .5 - .5*Math.max(-1, Math.min(k-3, 9-k, 1)); return Math.round(255*v).toString(16).padStart(2,'0'); }; return '#'+f(0)+f(8)+f(4); }
 const resolve = (col, i, n, t) => col === RAINBOW ? hex((t*0.15 + i*360/Math.max(1,n)) % 360) : col;
-const FN_CH = {off:'0', shift:'S', abs:'A', vsc:'V', turnL:'L', turnR:'R'};
+const FN_CH = {off:'0', shift:'S', abs:'A', vsc:'V', turnL:'L', turnR:'R', bsmL:'b', bsmR:'B', brake:'K', dist:'D', ldwL:'l', ldwR:'r'};
 const CH_FN = Object.fromEntries(Object.entries(FN_CH).map(([k,v]) => [v,k]));
+const MODEL_RATIOS = [0, 3.626, 2.189, 1.541, 1.213, 1.0, 0.767];
 const coldAt = (c, oil) => c.rpm.oilGate && !(oil !== null && oil >= c.rpm.oilTarget);
 // Colours of all 20 LEDs ('#RRGGBB' or null) for rpm and oil (null: no reading), the active functions and t in ms.
-function ledFrame(c, rpm, oil, sig, t, gear = 0, downRpm = null){
+function ledFrame(c, rpm, oil, sig, t, gear = 0, downRpm = null, rpmRate = 0){
   const col = Array(MAX).fill(null), st = steps(c);
   if(rpm !== null && Number.isFinite(rpm) && st.length){
     const cold = coldAt(c, oil), r = stepRpms(c, cold), bc = bandColours(c);
-    const atFlash = rpm >= r.flash, lit = r.list.filter(v => rpm >= v).length;
+    let effFlash = r.flash;
+    if(c.shift.firstGearLead !== false && !cold && gear === 1 && rpmRate > 0){
+      const target = r.flash + 550;
+      effFlash = Math.max(r.flash - 1000, Math.min(r.flash, target - Math.trunc(rpmRate * 0.55)));
+    }
+    const atFlash = rpm >= effFlash, lit = r.list.filter(v => rpm >= v).length;
     const phaseA = !c.shift.flashHz || Math.floor(t * c.shift.flashHz / 500) % 2 === 0;
+    const perLedAdapt = !atFlash && c.shift.adaptive && gear >= 2 && gear <= 6;
+    const ratioMul = perLedAdapt ? (MODEL_RATIOS[gear - 1] / MODEL_RATIOS[gear]) : 0;
     let uniformCol = null;
-    if(!atFlash){
-      if(c.shift.adaptive && gear >= 2 && gear <= 6 && downRpm !== null && Number.isFinite(downRpm)){
-        const warn = c.shift.downWarn ?? 5500, lim = c.shift.downLimit ?? 6500;
-        uniformCol = downRpm < warn ? bandSlot(c, 0) : downRpm <= lim ? bandSlot(c, 1) : bandSlot(c, 2);
-      } else if((c.shift.style || 'prog') === 'fill'){
-        const end = fillEndAt(c, cold);
-        if(rpm < end) uniformCol = bandSlot(c, 0);
-        else {
-          const span = r.flash > end ? r.flash - end : 1;
-          const frac = (rpm - end) / span;
-          uniformCol = frac < (1/3) ? bandSlot(c, 0) : frac < (2/3) ? bandSlot(c, 1) : bandSlot(c, 2);
-        }
+    if(!atFlash && !perLedAdapt && (c.shift.style || 'prog') === 'fill'){
+      const end = fillEndAt(c, cold);
+      if(rpm < end) uniformCol = bandSlot(c, 0);
+      else {
+        const span = r.flash > end ? r.flash - end : 1;
+        const frac = (rpm - end) / span;
+        uniformCol = frac < (1/3) ? bandSlot(c, 0) : frac < (2/3) ? bandSlot(c, 1) : bandSlot(c, 2);
       }
     }
     st.forEach((group, si) => group.forEach(i => {
       if(atFlash) col[i] = phaseA ? c.shift.flashA : c.shift.flashB;
-      else if(si < lit) col[i] = c.own[i] || (uniformCol !== null ? uniformCol : bc[i]);
+      else if(si < lit){
+        let b = uniformCol;
+        if(perLedAdapt){
+          const stepDown = r.list[si] * ratioMul;
+          const warn = c.shift.downWarn ?? 5500, lim = c.shift.downLimit ?? 6500;
+          b = stepDown < warn ? bandSlot(c, 0) : stepDown <= lim ? bandSlot(c, 1) : bandSlot(c, 2);
+        } else if(b === null) b = bc[i];
+        col[i] = c.own[i] || b;
+      }
     }));
   }
-  const on = k => { const hz10 = Math.round(c.modes[k] * 10); return !hz10 || Math.floor(t * hz10 / 5000) % 2 === 0; };
+  const ds = distSteps(c);
+  if(ds.length){
+    const dist = sig.dist ?? 0, hasDist = dist >= 1 && dist <= c.dist.start;
+    const atDistFlash = (dist >= 1 && dist <= c.dist.flash) || (c.dist.brakeFlash && !!sig.brake);
+    let lit = 0;
+    if(!atDistFlash && hasDist){
+      const span = c.dist.start > c.dist.flash ? c.dist.start - c.dist.flash : 1;
+      const closeness = (c.dist.start - dist) + 1;
+      lit = Math.min(ds.length, Math.floor((closeness * ds.length + span - 1) / span));
+    }
+    const dPhaseA = !c.dist.flashHz || Math.floor(t * c.dist.flashHz / 500) % 2 === 0;
+    const dbc = distBandColours(c);
+    ds.forEach((group, si) => group.forEach(i => {
+      if(atDistFlash) col[i] = dPhaseA ? c.dist.flashA : c.dist.flashB;
+      else if(si < lit) col[i] = c.own[i] || dbc[i];
+    }));
+  }
+  const hzOn = hz => { const hz10 = Math.round(hz * 10); return !hz10 || Math.floor(t * hz10 / 5000) % 2 === 0; };
   c.fn.forEach((fn,i) => {
-    const k = fn === 'turnL' || fn === 'turnR' ? 'turn' : fn;
-    const active = (fn === 'turnL' && sig.turnL) || (fn === 'turnR' && sig.turnR) || (fn === 'abs' && sig.abs) || (fn === 'vsc' && sig.vsc);
-    if(active) col[i] = on(k) ? (c.own[i] || c.colors[k]) : null;
+    if(fn === 'turnL' || fn === 'turnR'){
+      const active = fn === 'turnL' ? !!sig.turnL : !!sig.turnR;
+      const lit = Math.round(c.modes.turn * 10) === 255 ? (active && (t % 660) < 340) : (active && hzOn(c.modes.turn));
+      if(lit) col[i] = c.own[i] || c.colors.turn;
+    } else if(fn === 'abs' && sig.abs){
+      if(hzOn(c.modes.abs)) col[i] = c.own[i] || c.colors.abs;
+    } else if(fn === 'vsc' && sig.vsc){
+      if(hzOn(c.modes.vsc)) col[i] = c.own[i] || c.colors.vsc;
+    } else if(fn === 'brake' && sig.brake){
+      if(hzOn(c.modes.brake)) col[i] = c.own[i] || c.colors.brake;
+    } else if((fn === 'ldwL' && sig.ldwL) || (fn === 'ldwR' && sig.ldwR)){
+      if(hzOn(c.modes.ldw)) col[i] = c.own[i] || c.colors.ldw;
+    } else if(fn === 'bsmL' || fn === 'bsmR'){
+      const isL = fn === 'bsmL';
+      const adj = isL ? !!sig.bsmLAdj : !!sig.bsmRAdj;
+      const app = isL ? !!sig.bsmLApp : !!sig.bsmRApp;
+      const warn = isL ? (!!sig.turnL || !!sig.ldwL) : (!!sig.turnR || !!sig.ldwR);
+      if(adj || app){
+        const bc = app ? c.bsm.appCol : c.bsm.adjCol;
+        const bhz = warn ? c.bsm.turnHz : app ? c.bsm.appHz : c.bsm.adjHz;
+        if(bc && hzOn(bhz)) col[i] = c.own[i] || bc;
+      }
+    }
   });
   return col.map((x,i) => x && i < c.count ? resolve(x, i, c.count, t).toUpperCase() : null);
 }
@@ -388,8 +493,25 @@ function demoScript(c){
   const has = f => c.fn.includes(f);
   if(has('turnL')) parts.push({name:'turn L', ms:2200, text:'Left turn signal', sig:{turnL:true}});
   if(has('turnR')) parts.push({name:'turn R', ms:2200, text:'Right turn signal', sig:{turnR:true}});
+  if(has('bsmL')){
+    parts.push({name:'bsm L adj', ms:1200, text:'BSM Left: adjacent', sig:{bsmLAdj:true}});
+    parts.push({name:'bsm L app', ms:1400, text:'BSM Left: fast approaching', sig:{bsmLApp:true}});
+    parts.push({name:'bsm L turn', ms:1400, text:'BSM Left + Turn L', sig:{bsmLAdj:true, turnL:true}});
+  }
+  if(has('bsmR')){
+    parts.push({name:'bsm R adj', ms:1200, text:'BSM Right: adjacent', sig:{bsmRAdj:true}});
+    parts.push({name:'bsm R app', ms:1400, text:'BSM Right: fast approaching', sig:{bsmRApp:true}});
+    parts.push({name:'bsm R turn', ms:1400, text:'BSM Right + Turn R', sig:{bsmRAdj:true, turnR:true}});
+  }
   if(has('abs'))   parts.push({name:'abs', ms:1600, text:'ABS active', sig:{abs:true}});
-  if(has('vsc'))   parts.push({name:'vsc', ms:1600, text:'VSC / traction active', sig:{vsc:true}});
+  if(has('vsc'))   parts.push({name:'vsc', ms:1600, text:'TC / VSC active', sig:{vsc:true}});
+  if(has('brake')) parts.push({name:'brake', ms:1600, text:'EyeSight BRAKE warning', sig:{brake:true}});
+  if(has('ldwL'))  parts.push({name:'ldw L', ms:1600, text:'Lane departure Left', sig:{ldwL:true}});
+  if(has('ldwR'))  parts.push({name:'ldw R', ms:1600, text:'Lane departure Right', sig:{ldwR:true}});
+  if(has('dist')){
+    parts.push({name:'dist sweep', ms:3000, text:`Distance bar: ${c.dist.start} → ${c.dist.flash}`, distSweep:true});
+    parts.push({name:'dist flash', ms:1600, text:`Distance flash (≤ ${c.dist.flash} / BRAKE)`, sig:{dist:c.dist.flash, brake:true}});
+  }
   if(has('shift')){
     parts.push({name:'warm sweep', ms:4200, text:`Shift light, warm: steps from ${warm.list[0]} rpm`, sweep:[warm.list[0]-400, warm.flash], oil:c.rpm.oilTarget+20});
     parts.push({name:'warm flash', ms:1800, text:`Flash at ${warm.flash} rpm`, rpm:warm.flash+100, oil:c.rpm.oilTarget+20});
@@ -407,7 +529,11 @@ function showFrame(c, ms){
   const parts = demoScript(c), total = parts.reduce((a,p) => a + p.ms, 0);
   let t = Math.floor(ms) % total, k = 0;
   while(t >= parts[k].ms){ t -= parts[k].ms; k++; }
-  const p = parts[k], sig = Object.assign({turnL:false, turnR:false, abs:false, vsc:false}, p.sig || {});
+  const p = parts[k], sig = Object.assign({turnL:false, turnR:false, abs:false, vsc:false, brake:false, ldwL:false, ldwR:false, bsmLAdj:false, bsmLApp:false, bsmRAdj:false, bsmRApp:false, dist:0}, p.sig || {});
+  if(p.distSweep){
+    const f = Math.min(1, t / (p.ms * 0.85)), lo = c.dist.flash + 1, hi = c.dist.start;
+    sig.dist = Math.max(lo, hi - Math.floor((hi >= lo ? hi - lo + 1 : 1) * f));
+  }
   const oil = p.oil ?? c.rpm.oilTarget + 20;
   const rpm = p.sweep ? p.sweep[0] + (p.sweep[1] - p.sweep[0]) * Math.min(1, t / (p.ms * 0.85)) : (p.rpm ?? 0);
   let px = ledFrame(c, rpm, oil, sig, t);
@@ -429,7 +555,14 @@ function toText(c){
     'cold=' + c.rpm.coldFlash + ',' + c.rpm.coldStep, 'bright=' + c.bright.ratio + ',' + c.bright.curve,
     'style=' + (c.shift.style || 'prog') + ',' + (c.shift.fillEnd ?? 4000),
     'adapt=' + (c.shift.adaptive ? 1 : 0) + ',' + (c.shift.downWarn ?? 5500) + ',' + (c.shift.downLimit ?? 6500),
-    'boot=' + (c.bootAnim === false ? 0 : 1)].join('&');
+    'boot=' + (c.bootAnim === false ? 0 : 1),
+    'brk=' + colText(c.colors.brake) + ',' + Math.round(c.modes.brake * 10),
+    'bsm=' + [colText(c.bsm.adjCol), Math.round(c.bsm.adjHz*10), colText(c.bsm.appCol), Math.round(c.bsm.appHz*10), colText(c.bsm.turnCol), Math.round(c.bsm.turnHz*10)].join(','),
+    'dist=' + [c.dist.dir, c.dist.group, c.dist.start, c.dist.flash, c.dist.brakeFlash ? 1 : 0].join(','),
+    'dbands=' + c.dist.bands.map(b => b.n + ':' + colText(b.c)).join(','),
+    'dfl=' + [colText(c.dist.flashA), colText(c.dist.flashB), c.dist.flashHz].join(','),
+    'ldw=' + colText(c.colors.ldw) + ',' + Math.round(c.modes.ldw * 10),
+    'g1f=' + (c.shift.firstGearLead === false ? 0 : 1)].join('&');
 }
 function fromText(s){
   if(!s) return null;
@@ -441,14 +574,26 @@ function fromText(s){
   const rpm = m.rpm.split(',').map(Number), oil = m.oil.split(','), cold = m.cold.split(',').map(Number), br = m.bright.split(',');
   const st = m.style ? m.style.split(',') : ['prog', '4000'];
   const ad = m.adapt ? m.adapt.split(',') : ['0', '5500', '6500'];
+  const brk = m.brk ? m.brk.split(',') : ['FF0000', '60'];
+  const ldw = m.ldw ? m.ldw.split(',') : ['00FFFF', '30'];
+  const bsm = m.bsm ? m.bsm.split(',') : ['FFFF00', '0', 'FF0000', '0', 'FF0000', '60'];
+  const dst = m.dist ? m.dist.split(',') : ['out', '2', '14', '2', '1'];
+  const dfl = m.dfl ? m.dfl.split(',') : ['FF0000', '', '8'];
+  const dbands = m.dbands !== undefined
+    ? (m.dbands ? m.dbands.split(',').map(b => { const [k, c] = b.split(':'); return {n: +k, c: colFrom(c)}; }) : [])
+    : [{n:6, c:'#00FF00'}, {n:4, c:'#FFFF00'}, {n:4, c:'#FF0000'}];
   return {
     name: m.name.replace(/\+/g, ' '), count: n, fn: [...m.fn].map(ch => CH_FN[ch]), own,
-    colors: {turn: colFrom(m.turn), abs: colFrom(m.abs), vsc: colFrom(m.vsc)},
-    modes: {turn: hz[0], abs: hz[1], vsc: hz[2]},
+    colors: {turn: colFrom(m.turn), abs: colFrom(m.abs), vsc: colFrom(m.vsc), brake: colFrom(brk[0]), ldw: colFrom(ldw[0])},
+    modes: {turn: hz[0], abs: hz[1], vsc: hz[2], brake: +brk[1] / 10, ldw: +ldw[1] / 10},
+    bsm: {adjCol: colFrom(bsm[0]), adjHz: +bsm[1]/10, appCol: colFrom(bsm[2]), appHz: +bsm[3]/10, turnCol: colFrom(bsm[4]), turnHz: +bsm[5]/10},
     shift: {dir: m.dir, group: +m.group, bands: m.bands ? m.bands.split(',').map(b => { const [k, c] = b.split(':'); return {n: +k, c: colFrom(c)}; }) : [],
             flashA: colFrom(m.fa), flashB: colFrom(m.fb), flashHz: +m.fhz,
             style: st[0] === 'fill' ? 'fill' : 'prog', fillEnd: +st[1] || 4000,
-            adaptive: ad[0] === '1', downWarn: +ad[1] || 5500, downLimit: +ad[2] || 6500},
+            adaptive: ad[0] === '1', downWarn: +ad[1] || 5500, downLimit: +ad[2] || 6500,
+            firstGearLead: m.g1f === undefined ? true : m.g1f === '1'},
+    dist: {dir: dst[0], group: +dst[1], start: +dst[2], flash: +dst[3], brakeFlash: dst[4] === '1',
+           bands: dbands, flashA: colFrom(dfl[0]), flashB: colFrom(dfl[1]), flashHz: +dfl[2]},
     rpm: {flash: rpm[0], step: rpm[1], oilGate: oil[0] === '1', oilTarget: +oil[1], coldFlash: cold[0], coldStep: cold[1]},
     bright: {ratio: +br[0], curve: br[1]},
     bootAnim: m.boot === undefined ? true : m.boot === '1',
@@ -457,31 +602,41 @@ function fromText(s){
 /* model:end */
 
 const FN = {
-  off:   {label:'Off',    tag:'·'},
-  shift: {label:'Shift',  tag:'S'},
-  abs:   {label:'ABS',    tag:'ABS'},
-  vsc:   {label:'VSC',    tag:'VSC'},
-  turnL: {label:'Turn L', tag:'◀'},
-  turnR: {label:'Turn R', tag:'▶'},
+  off:   {label:'Off',      tag:'·'},
+  shift: {label:'Shift',    tag:'S'},
+  dist:  {label:'Distance', tag:'D'},
+  turnL: {label:'Turn L',   tag:'◀'},
+  turnR: {label:'Turn R',   tag:'▶'},
+  bsmL:  {label:'BSM L',    tag:'BL'},
+  bsmR:  {label:'BSM R',    tag:'BR'},
+  abs:   {label:'ABS',      tag:'ABS'},
+  vsc:   {label:'TC',       tag:'TC'},
+  brake: {label:'Brake',    tag:'BRK'},
+  ldwL:  {label:'LDW L',    tag:'LL'},
+  ldwR:  {label:'LDW R',    tag:'LR'},
 };
 const SWATCHES = ['#FF0000','#00FF00','#0000FF','#FFFF00','#00FFFF','#FF00FF','#FF8000','#FFFFFF',RAINBOW];
 const GEAR_RATIOS = [0, 3.626, 2.189, 1.541, 1.213, 1.0, 0.767];
 const DIRS = [['ltr','Left → right'],['rtl','Right → left'],['out','Outside in'],['in','Inside out']];
 const FLASH_HZ = [[0,'Steady'],[4,'4 Hz'],[8,'8 Hz'],[12,'12 Hz']];
 const FN_HZ = [[0,'Constant'],[1.5,'Flash 1.5 Hz'],[3,'3 Hz'],[6,'6 Hz']];
-const MODE_DEFAULT = {turn:1.5, abs:0, vsc:3};
+const TURN_HZ = [[TURN_SYNC,'Car sync'],...FN_HZ];
+const MODE_DEFAULT = {turn:1.5, abs:3, vsc:3, brake:6, ldw:3};
 function standardLayout(n){
   if(n < 8) return Array(n).fill('shift');
-  return ['turnL','abs','off', ...Array(n-6).fill('shift'), 'off','vsc','turnR'];
+  return ['bsmL','abs', ...Array(n-4).fill('shift'), 'vsc','bsmR'];
 }
 function defaults(){
   return {
-    name:'Track', count:20, fn:standardLayout(20), own:Array(20).fill(null),
-    colors:{abs:'#0000FF', vsc:'#FF8000', turn:'#00FF00'},
+    name:'Default', count:20, fn:standardLayout(20), own:Array(20).fill(null),
+    colors:{abs:'#0000FF', vsc:'#FF8000', turn:'#00FF00', brake:'#FF0000', ldw:'#00FFFF'},
     modes:{...MODE_DEFAULT},
-    shift:{dir:'out', group:2, bands:[{n:6,c:'#00FF00'},{n:6,c:'#FFFF00'},{n:2,c:'#FF0000'}], flashA:'#FF00FF', flashB:'#FFFFFF', flashHz:8,
-           style:'prog', fillEnd:4000, adaptive:false, downWarn:5500, downLimit:6500},
-    rpm:{flash:7000, step:250, oilGate:true, oilTarget:80, coldFlash:4500, coldStep:150},
+    bsm:{adjCol:'#FFFF00', adjHz:0, appCol:'#FF0000', appHz:0, turnCol:'#FF0000', turnHz:6},
+    shift:{dir:'out', group:2, bands:[{n:6,c:'#00FF00'},{n:6,c:'#FFFF00'},{n:4,c:'#FF0000'}], flashA:'#FF00FF', flashB:'#FFFFFF', flashHz:8,
+           style:'prog', fillEnd:4000, adaptive:true, downWarn:5500, downLimit:6500, firstGearLead:true},
+    dist:{dir:'out', group:2, start:14, flash:2, brakeFlash:true,
+          bands:[{n:6,c:'#00FF00'},{n:4,c:'#FFFF00'},{n:4,c:'#FF0000'}], flashA:'#FF0000', flashB:null, flashHz:8},
+    rpm:{flash:6800, step:350, oilGate:true, oilTarget:80, coldFlash:4500, coldStep:150},
     bright:{ratio:25, curve:'square'},
     bootAnim:true,
   };
@@ -500,7 +655,9 @@ let cfg = defaults();
 let saved = toText(cfg);
 let presets = [null, null, null, null];
 let sel = new Set();
-const sim = {rpm:5800, oil:90, knob:.6, gear:0, sig:{turnL:false,turnR:false,abs:false,vsc:false}, sweep:false, sweepT0:0, demo:null, bench:null};
+const sim = {rpm:5800, oil:90, dist:15, knob:.6, gear:0,
+  sig:{turnL:false,turnR:false,abs:false,vsc:false,brake:false,ldwL:false,ldwR:false,bsmLAdj:false,bsmLApp:false,bsmRAdj:false,bsmRApp:false},
+  sweep:false, sweepT0:0, demo:null, bench:null};
 let openRgbKey = null;
 const MODE_TEXT = {live:'Live from the car', off:'Off', demo:'Bench test', show:'Demo'};
 
@@ -605,18 +762,21 @@ function frame(t){
     px = f.px;
     $('demoText').textContent = (d.label ? d.label + ': ' : '') + f.part.text + ' (loops)';
   } else {
+    let rpmRate = 0;
     if(sim.sweep){
       const r = stepRpms(c, coldAt(c, oil)), el = (t - sim.sweepT0) % 5000;
       rpm = r.list[0] - 400 + (r.flash + 300 - r.list[0] + 400) * Math.min(1, el/4000);
+      if(sim.gear === 1 && el < 4000) rpmRate = 1700;
     }
     const downRpm = sim.gear >= 2 && sim.gear <= 6 ? rpm * (GEAR_RATIOS[sim.gear - 1] / GEAR_RATIOS[sim.gear]) : null;
-    px = ledFrame(c, rpm, oil, sim.sig, t, sim.gear, downRpm);
+    px = ledFrame(c, rpm, oil, {...sim.sig, dist: sim.dist}, t, sim.gear, downRpm, rpmRate);
     $('downOut').textContent = downRpm !== null ? `G${sim.gear-1}: ${Math.round(downRpm)} rpm` : (sim.gear === 1 ? '1st (base)' : 'Gear off');
   }
   paint(px, c.count);
   const cold = coldAt(c, oil), r = stepRpms(c, cold);
   $('rpmOut').textContent = d ? '—' : Math.round(rpm);
   $('oilOut').textContent = Math.round(oil) + ' °C';
+  $('distOut').textContent = sim.dist >= 15 ? 'Clear' : String(sim.dist);
   $('limitNote').textContent = (cold ? 'Cold: flash ' : 'Warm: flash ') + r.flash + ' rpm';
   $('limitNote').className = 'hint' + (cold ? ' warn' : '');
   requestAnimationFrame(frame);
@@ -710,13 +870,69 @@ function renderEditbar(){
 function renderLayout(){
   $('countOut').textContent = cfg.count;
   $('countDown').disabled = cfg.count <= 1; $('countUp').disabled = cfg.count >= MAX;
-  $('sumLayout').textContent = `${cfg.count} LEDs, ${shiftIdx(cfg).length} shift`;
-  const rows = [['turn','Turn signals'],['abs','ABS'],['vsc','VSC / traction']];
+  $('sumLayout').textContent = `${cfg.count} LEDs, ${shiftIdx(cfg).length} shift` + (distIdx(cfg).length ? `, ${distIdx(cfg).length} dist` : '');
+  const rows = [['turn','Turn signals'],['abs','ABS'],['vsc','TC / VSC'],['brake','EyeSight Brake'],['ldw','Lane departure (LDW)']];
   $('fnColours').innerHTML = rows.map(([k,l]) => `<div class="field"><span>${l}</span><div class="chips" data-k="${k}"></div><div class="seg" data-m="${k}"></div></div>`).join('');
   $('fnColours').querySelectorAll('.chips').forEach(el => swatches(el, cfg.colors[el.dataset.k], (c, live) => { cfg.colors[el.dataset.k] = c; live ? softChanged() : changed(); }, null, 'fn_' + el.dataset.k));
-  $('fnColours').querySelectorAll('[data-m]').forEach(el => seg(el, FN_HZ, cfg.modes[el.dataset.m], v => { cfg.modes[el.dataset.m] = +v; changed(); }));
+  $('fnColours').querySelectorAll('[data-m]').forEach(el => seg(el, el.dataset.m === 'turn' ? TURN_HZ : FN_HZ, cfg.modes[el.dataset.m], v => { cfg.modes[el.dataset.m] = +v; changed(); }));
   const bOn = cfg.bootAnim !== false;
   $('bootAnim').textContent = bOn ? 'On' : 'Off'; $('bootAnim').classList.toggle('on', bOn);
+}
+function renderBsm(){
+  const b = cfg.bsm;
+  const rows = [
+    ['adj','Adjacent (car beside you, signal off)'],
+    ['app','Fast approaching / RCTA (rear closing — overrides adjacent)']
+  ];
+  $('bsmColours').innerHTML = rows.map(([k,l]) => `<div class="field"><span>${l}</span><div class="chips" data-bk="${k}"></div><div class="seg" data-bm="${k}"></div></div>`).join('') +
+    `<div class="field"><span>Turn signal / LDW alert flash (flashes whichever BSM colour is active)</span><div class="seg" data-bm="turn"></div></div>`;
+  $('bsmColours').querySelectorAll('[data-bk]').forEach(el => {
+    const ck = el.dataset.bk + 'Col';
+    swatches(el, b[ck], (c, live) => { b[ck] = c; live ? softChanged() : changed(); }, 'Off', 'bsm_' + el.dataset.bk);
+  });
+  $('bsmColours').querySelectorAll('[data-bm]').forEach(el => {
+    const hk = el.dataset.bm + 'Hz';
+    seg(el, FN_HZ, b[hk], v => { b[hk] = +v; changed(); });
+  });
+  const hzTxt = h => h ? h + ' Hz' : 'steady';
+  $('sumBsm').textContent = `${hzTxt(b.adjHz)} / ${hzTxt(b.appHz)} / warn ${hzTxt(b.turnHz)}`;
+}
+function renderDist(){
+  const d = cfg.dist, sym = d.dir==='out' || d.dir==='in';
+  seg($('distDirSeg'), DIRS, d.dir, v => { d.dir = v; if((v==='out'||v==='in') && d.group % 2) d.group = 2; changed(); });
+  const groups = sym ? [[2,'2 (a pair)'],[4,'4'],[6,'6']] : [[1,'1'],[2,'2'],[3,'3'],[4,'4']];
+  seg($('distGroupSeg'), groups, d.group, v => { d.group = +v; changed(); });
+  $('distGroupHint').textContent = `${distSteps(cfg).length} steps from ${d.start} down to ${d.flash}.` + (sym && distIdx(cfg).length % 2 ? ' The middle LED lights on its own.' : '');
+  if(document.activeElement !== $('distStart')) $('distStart').value = d.start;
+  if(document.activeElement !== $('distFlash')) $('distFlash').value = d.flash;
+  $('distBrakeFlash').textContent = d.brakeFlash ? 'On' : 'Off';
+  $('distBrakeFlash').classList.toggle('on', !!d.brakeFlash);
+  $('distBands').innerHTML = d.bands.map((b,i) => `<div class="band" data-i="${i}">
+      <span class="count"><button class="btn small" data-a="-">−</button><b>${b.n}</b><button class="btn small" data-a="+">+</button></span>
+      <span class="hint">LEDs</span>
+      <button class="btn small" data-a="x" aria-label="Remove band">✕</button>
+      <div class="chips" data-sw></div></div>`).join('');
+  $('distBands').querySelectorAll('.band').forEach(row => {
+    const idx = +row.dataset.i, b = d.bands[idx];
+    swatches(row.querySelector('[data-sw]'), b.c, (c, live) => { b.c = c; live ? softChanged() : changed(); }, null, 'dband_' + idx);
+    row.querySelectorAll('[data-a]').forEach(btn => btn.onclick = () => {
+      const a = btn.dataset.a;
+      if(a==='+') b.n = Math.min(MAX, b.n + 1);
+      if(a==='-') b.n = Math.max(1, b.n - 1);
+      if(a==='x') d.bands.splice(idx, 1);
+      changed();
+    });
+  });
+  const total = d.bands.reduce((a,b) => a + b.n, 0), need = distIdx(cfg).length;
+  $('distBandTotal').innerHTML = !need ? 'No LEDs assigned to Distance yet'
+    : total === need ? `<span class="ok">${total} of ${need} distance LEDs coloured</span>`
+    : total < need ? `<span class="warn">${total} of ${need}: the last ${need-total} take the last band's colour</span>`
+    : `<span class="warn">${total} of ${need}: the extra ${total-need} are not used</span>`;
+  swatches($('distFlashA'), d.flashA, (c, live) => { d.flashA = c || '#FFFFFF'; live ? softChanged() : changed(); }, null, 'distFlashA');
+  swatches($('distFlashB'), d.flashB, (c, live) => { d.flashB = c; live ? softChanged() : changed(); }, 'None', 'distFlashB');
+  seg($('distFlashSeg'), FLASH_HZ, d.flashHz, v => { d.flashHz = +v; changed(); });
+  const dirLabel = DIRS.find(x => x[0]===d.dir)[1].toLowerCase();
+  $('sumDist').textContent = `${dirLabel}, ${d.start}→${d.flash}`;
 }
 function renderShift(){
   const s = cfg.shift, sym = s.dir==='out' || s.dir==='in';
@@ -731,6 +947,9 @@ function renderShift(){
   $('adaptBlock').hidden = !s.adaptive;
   if(document.activeElement !== $('downWarn')) $('downWarn').value = s.downWarn ?? 5500;
   if(document.activeElement !== $('downLimit')) $('downLimit').value = s.downLimit ?? 6500;
+  const g1 = s.firstGearLead !== false;
+  $('g1LeadGate').textContent = g1 ? 'On' : 'Off';
+  $('g1LeadGate').classList.toggle('on', g1);
   seg($('dirSeg'), DIRS, s.dir, v => { s.dir = v; if((v==='out'||v==='in') && s.group % 2) s.group = 2; changed(); });
   const groups = sym ? [[2,'2 (a pair)'],[4,'4'],[6,'6']] : [[1,'1'],[2,'2'],[3,'3'],[4,'4']];
   seg($('groupSeg'), groups, s.group, v => { s.group = +v; changed(); });
@@ -832,7 +1051,7 @@ function renderGearSeg(){
   seg($('gearSeg'), [[0,'Off'],[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5'],[6,'6']], sim.gear, v => { sim.gear = +v; renderGearSeg(); });
 }
 function softChanged(){ if(sim.demo && !sim.demo.label) sim.demo.cfg = cfg; renderPresets(); }
-function renderAll(){ renderGearSeg(); renderStrip(); renderEditbar(); renderLayout(); renderShift(); renderRpm(); renderBright(); renderPresets(); }
+function renderAll(){ renderGearSeg(); renderStrip(); renderEditbar(); renderLayout(); renderBsm(); renderShift(); renderDist(); renderRpm(); renderBright(); renderPresets(); }
 function changed(full){ if(full) sel.clear(); if(sim.demo && !sim.demo.label) sim.demo.cfg = cfg; renderAll(); }
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1600); }
 /* ---------- events ---------- */
@@ -842,6 +1061,7 @@ $('strip').onclick = e => {
 };
 $('selNone').onclick = () => { sel.clear(); renderStrip(); renderEditbar(); };
 $('selShift').onclick = () => { sel = new Set(shiftIdx(cfg)); renderStrip(); renderEditbar(); };
+$('selDist').onclick = () => { sel = new Set(distIdx(cfg)); renderStrip(); renderEditbar(); };
 function resize(n){
   n = Math.max(1, Math.min(MAX, n));
   cfg.count = n; cfg.fn = standardLayout(n); cfg.own = Array(n).fill(null); sel.clear(); changed();
@@ -850,12 +1070,18 @@ $('countDown').onclick = () => resize(cfg.count - 1);
 $('countUp').onclick = () => resize(cfg.count + 1);
 $('autoLayout').onclick = () => resize(cfg.count);
 $('addBand').onclick = () => { const b = cfg.shift.bands; b.push({n:2, c: b.length ? b[b.length-1].c : '#FFFFFF'}); changed(); };
+$('addDistBand').onclick = () => { const b = cfg.dist.bands; b.push({n:2, c: b.length ? b[b.length-1].c : '#FFFFFF'}); changed(); };
+$('distStart').onchange = () => { const v = Math.round(+$('distStart').value); if(Number.isFinite(v)){ cfg.dist.start = Math.max(2, Math.min(14, v)); if(cfg.dist.flash > cfg.dist.start) cfg.dist.flash = cfg.dist.start; } changed(); };
+$('distFlash').onchange = () => { const v = Math.round(+$('distFlash').value); if(Number.isFinite(v)){ cfg.dist.flash = Math.max(1, Math.min(cfg.dist.start, v)); } changed(); };
+$('distBrakeFlash').onclick = () => { cfg.dist.brakeFlash = !cfg.dist.brakeFlash; changed(); };
+$('distSim').oninput = () => { sim.dist = +$('distSim').value; };
 const LIMITS = {flash:[1000,9000], step:[25,2000], oilTarget:[20,150], coldFlash:[1000,9000], coldStep:[25,2000]};
 for(const k of Object.keys(LIMITS))
   $(k).onchange = () => { const v = Math.round(+$(k).value); if(Number.isFinite(v)) cfg.rpm[k] = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], v)); changed(); };
 $('oilGate').onclick = () => { cfg.rpm.oilGate = !cfg.rpm.oilGate; changed(); };
 $('bootAnim').onclick = () => { cfg.bootAnim = !(cfg.bootAnim !== false); changed(); };
 $('adaptGate').onclick = () => { cfg.shift.adaptive = !cfg.shift.adaptive; changed(); };
+$('g1LeadGate').onclick = () => { cfg.shift.firstGearLead = !(cfg.shift.firstGearLead !== false); changed(); };
 $('fillEnd').onchange = () => { const v = Math.round(+$('fillEnd').value); if(Number.isFinite(v)) cfg.shift.fillEnd = Math.max(1500, Math.min(8000, v)); changed(); };
 $('downWarn').onchange = () => { const v = Math.round(+$('downWarn').value); if(Number.isFinite(v)) cfg.shift.downWarn = Math.max(2000, Math.min(cfg.shift.downLimit ?? 6500, v)); changed(); };
 $('downLimit').onchange = () => { const v = Math.round(+$('downLimit').value); if(Number.isFinite(v)) cfg.shift.downLimit = Math.max(cfg.shift.downWarn ?? 5500, Math.min(9000, v)); changed(); };

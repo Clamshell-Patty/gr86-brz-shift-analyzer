@@ -1,7 +1,7 @@
 #pragma once
-// Shift light LED settings (v0.5.25): what each LED does, the shift light steps and colours,
-// the RPM points, brightness and four presets. Port of tools/phone-leds.html; same model,
-// same frames. Pure code: the LILYGO sketch stores the text form in NVS and sends the frames over SPI.
+// Shift light LED settings: what each LED does, the shift light steps and colours,
+// the RPM points, brightness and four presets. Pure code: the LILYGO sketch stores the text form in NVS
+// and sends the frames over SPI.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -12,13 +12,14 @@
 namespace ledcfg {
 using shiftlight::Rgb;
 
-constexpr unsigned kMax = 20;       // LEDs a setting can describe
+constexpr unsigned kMax = 20;       // LEDs a setting can describe (up to a 20-LED strip)
 constexpr unsigned kBands = 8;      // colour bands in lighting order
 constexpr unsigned kSlots = 4;      // presets kept on the board
 constexpr unsigned kNameMax = 16;
-constexpr size_t kTextMax = 512;    // longest text form, with room to spare (20 own colours: 140 chars)
+constexpr size_t kTextMax = 1024;   // longest text form, with room to spare
+constexpr uint8_t kTurnSync = 255;  // turnHz10 sentinel: follow live 0x390 B6 car blink
 
-enum class Fn : uint8_t { Off, Shift, Abs, Vsc, TurnL, TurnR };
+enum class Fn : uint8_t { Off, Shift, Abs, Vsc, TurnL, TurnR, BsmL, BsmR, Brake, Dist, LdwL, LdwR };
 enum class Dir : uint8_t { Ltr, Rtl, Out, In };
 enum class Curve : uint8_t { Linear, Square, Cube };
 enum class Kind : uint8_t { None, Rgb, Rainbow };
@@ -41,19 +42,24 @@ template <size_t N> inline void setText(char (&dst)[N], const char* src) {
 }
 
 struct Settings {
-  char name[kNameMax + 1] = "Track";
+  char name[kNameMax + 1] = "Default";
   uint8_t count = 20;
   Fn fn[kMax]{};
   Colour own[kMax]{};                 // a colour set on one LED; None uses its function's colour
   Colour turn, abs, vsc;              // function colours
-  uint8_t turnHz10 = 15, absHz10 = 0, vscHz10 = 30;   // flash while active, tenths of Hz; 0 = constant
+  uint8_t turnHz10 = 15, absHz10 = 30, vscHz10 = 30;      // flash while active; kTurnSync = car sync
+  Colour brake = Colour::hex(0xFF0000); uint8_t brakeHz10 = 60;
+  Colour ldw = Colour::hex(0x00FFFF); uint8_t ldwHz10 = 30;
+  Colour bsmAdj = Colour::hex(0xFFFF00); uint8_t bsmAdjHz10 = 0;
+  Colour bsmApp = Colour::hex(0xFF0000); uint8_t bsmAppHz10 = 0;
+  Colour bsmTurn = Colour::hex(0xFF0000); uint8_t bsmTurnHz10 = 60;
   Dir dir = Dir::Out;
   uint8_t group = 2;                  // LEDs per step: 1-4 one way, 2/4/6 for outside in and inside out
   uint8_t bandCount = 0;
   Band bands[kBands]{};
   Colour flashA, flashB;              // alternate at the shift point; flashB may be None
   uint8_t flashHz = 8;                // 0 = steady flashA
-  uint16_t flashRpm = 7000, stepRpm = 250;     // warm: flash RPM, each step one interval below the last
+  uint16_t flashRpm = 6800, stepRpm = 350;     // warm: flash RPM, each step one interval below the last
   bool oilGate = true;                // below oilTarget (or with no oil reading) use the cold points
   int16_t oilTarget = 80;
   uint16_t coldFlashRpm = 4500, coldStepRpm = 150;
@@ -61,20 +67,29 @@ struct Settings {
   Curve curve = Curve::Square;
   Style style = Style::Prog;          // v0.5.25: Prog (bands) or Fill4k (fill 1-by-1 to fillEndRpm then full-bar colour climb)
   uint16_t fillEndRpm = 4000;
-  bool adaptive = false;              // v0.5.25: downshift-RPM colour override in gears 2..6 (never affects flash)
+  bool adaptive = false;              // v0.5.26: per-LED gear-ratio downshift G/Y/R map in gears 2..6
   uint16_t downWarnRpm = 5500, downLimitRpm = 6500;
-  bool bootAnim = true;               // v0.5.25: power-on startup animation (shift light + Alcy2 boot splash)
+  bool firstGearLead = true;          // v0.5.26: 1st-gear-only predictive dRPM/dt flash lead
+  Dir distDir = Dir::Out;
+  uint8_t distGroup = 2;
+  uint8_t distBandCount = 3;
+  Band distBands[kBands] = {{6, Colour::hex(0x00FF00)}, {4, Colour::hex(0xFFFF00)}, {4, Colour::hex(0xFF0000)}};
+  Colour distFlashA = Colour::hex(0xFF0000), distFlashB{};
+  uint8_t distFlashHz = 8;
+  uint8_t distStart = 14, distFlash = 2;
+  bool distBrakeFlash = true;
+  bool bootAnim = true;               // power-on startup animation (shift light + Alcy2 boot splash)
 };
 
-// 20 LEDs: turn, ABS, gap, 14 shift, gap, VSC, turn. Fewer than 8: all shift.
+// 20 LEDs: BSM L, ABS, 16 shift, TC/VSC, BSM R. Fewer than 8: all shift.
 inline void standardLayout(Settings& s, unsigned n) {
   s.count = uint8_t(n < 1 ? 1 : n > kMax ? kMax : n);
   for (unsigned i = 0; i < kMax; ++i) { s.fn[i] = Fn::Off; s.own[i] = Colour{}; }
   for (unsigned i = 0; i < s.count; ++i) s.fn[i] = Fn::Shift;
   if (s.count >= 8) {
     const unsigned n1 = s.count - 1;
-    s.fn[0] = Fn::TurnL; s.fn[1] = Fn::Abs; s.fn[2] = Fn::Off;
-    s.fn[n1 - 2] = Fn::Off; s.fn[n1 - 1] = Fn::Vsc; s.fn[n1] = Fn::TurnR;
+    s.fn[0] = Fn::BsmL; s.fn[1] = Fn::Abs;
+    s.fn[n1 - 1] = Fn::Vsc; s.fn[n1] = Fn::BsmR;
   }
 }
 inline Settings defaults() {
@@ -82,48 +97,54 @@ inline Settings defaults() {
   standardLayout(s, 20);
   s.turn = Colour::hex(0x00FF00); s.abs = Colour::hex(0x0000FF); s.vsc = Colour::hex(0xFF8000);
   s.bandCount = 3;
-  s.bands[0] = {6, Colour::hex(0x00FF00)}; s.bands[1] = {6, Colour::hex(0xFFFF00)}; s.bands[2] = {2, Colour::hex(0xFF0000)};
+  s.bands[0] = {6, Colour::hex(0x00FF00)}; s.bands[1] = {6, Colour::hex(0xFFFF00)}; s.bands[2] = {4, Colour::hex(0xFF0000)};
   s.flashA = Colour::hex(0xFF00FF); s.flashB = Colour::hex(0xFFFFFF);
+  s.adaptive = true;
   return s;
 }
-inline Settings streetPreset() {
+inline Settings trackPreset() {
   Settings s = defaults();
-  setText(s.name, "Street");
-  for (unsigned i = 0; i < 20; ++i) s.fn[i] = Fn::Shift;
-  s.fn[0] = Fn::TurnL; s.fn[19] = Fn::TurnR;
-  s.dir = Dir::Ltr; s.group = 1; s.bandCount = 3;
-  s.bands[0] = {12, Colour::hex(0x00FF00)}; s.bands[1] = {4, Colour::hex(0xFFFF00)}; s.bands[2] = {2, Colour::hex(0xFF0000)};
-  s.flashA = Colour::hex(0xFF0000); s.flashB = Colour{}; s.flashHz = 4;
-  s.stepRpm = 100; s.ratio = 15;
+  setText(s.name, "Track");
+  s.fn[0] = Fn::BsmL; s.fn[1] = Fn::Abs;
+  for (unsigned i = 2; i < 18; ++i) s.fn[i] = Fn::Shift;
+  s.fn[18] = Fn::Abs; s.fn[19] = Fn::BsmR;
+  s.dir = Dir::Out; s.group = 2; s.adaptive = false;
+  s.flashRpm = 6800; s.stepRpm = 300;
+  s.bandCount = 3;
+  s.bands[0] = {6, Colour::hex(0x00FF00)}; s.bands[1] = {6, Colour::hex(0xFFFF00)}; s.bands[2] = {4, Colour::hex(0xFF0000)};
   return s;
 }
-inline Settings rainbowPreset() {
+inline Settings safetyPreset() {
   Settings s = defaults();
-  setText(s.name, "Rainbow");
-  s.dir = Dir::In; s.bandCount = 1; s.bands[0] = {14, Colour::rainbow()};
-  s.flashA = Colour::rainbow(); s.flashB = Colour::hex(0xFFFFFF);
+  setText(s.name, "Safety");
+  s.fn[0] = Fn::TurnL; s.fn[1] = Fn::BsmL; s.fn[2] = Fn::Abs;
+  for (unsigned i = 3; i < 17; ++i) s.fn[i] = Fn::Dist;
+  s.fn[17] = Fn::Vsc; s.fn[18] = Fn::BsmR; s.fn[19] = Fn::TurnR;
   return s;
 }
 inline Settings adaptivePreset() {
   Settings s = defaults();
   setText(s.name, "Adaptive");
-  s.dir = Dir::Ltr; s.group = 1;
-  s.style = Style::Fill4k; s.fillEndRpm = 4000;
+  for (unsigned i = 0; i < 20; ++i) s.fn[i] = Fn::Shift;
+  s.dir = Dir::Ltr; s.group = 1; s.style = Style::Prog;
+  s.flashRpm = 6800; s.stepRpm = 250;
   s.adaptive = true; s.downWarnRpm = 5500; s.downLimitRpm = 6500;
+  s.bandCount = 3;
+  s.bands[0] = {8, Colour::hex(0x00FF00)}; s.bands[1] = {6, Colour::hex(0xFFFF00)}; s.bands[2] = {6, Colour::hex(0xFF0000)};
   return s;
 }
 
-// ---------- the shift light model ----------
+// ---------- the shift light & distance bar model ----------
 // LED indices in the order they light, grouped into steps. Returns the step count; order[] gets the LEDs,
 // stepEnd[k] is one past the last entry of step k.
 struct Steps { uint8_t order[kMax]; uint8_t stepEnd[kMax]; unsigned count = 0, leds = 0; };
-inline Steps steps(const Settings& c) {
+inline Steps stepsFor(const Settings& c, Fn target, Dir dir, uint8_t group) {
   Steps r;
   uint8_t s[kMax]; unsigned n = 0;
-  for (unsigned i = 0; i < c.count; ++i) if (c.fn[i] == Fn::Shift) s[n++] = uint8_t(i);
-  const unsigned g = c.group ? c.group : 1;
-  if (c.dir == Dir::Ltr || c.dir == Dir::Rtl) {
-    for (unsigned i = 0; i < n; ++i) r.order[i] = c.dir == Dir::Ltr ? s[i] : s[n - 1 - i];
+  for (unsigned i = 0; i < c.count; ++i) if (c.fn[i] == target) s[n++] = uint8_t(i);
+  const unsigned g = group ? group : 1;
+  if (dir == Dir::Ltr || dir == Dir::Rtl) {
+    for (unsigned i = 0; i < n; ++i) r.order[i] = dir == Dir::Ltr ? s[i] : s[n - 1 - i];
     for (unsigned i = 0; i < n; i += g) r.stepEnd[r.count++] = uint8_t(i + g < n ? i + g : n);
   } else {
     // pairs from the outside in; "In" lights them from the middle out
@@ -132,7 +153,7 @@ inline Steps steps(const Settings& c) {
     const unsigned per = g / 2 ? g / 2 : 1;
     unsigned k = 0;
     for (unsigned p = 0; p < pairs; ++p) {
-      const unsigned q = c.dir == Dir::Out ? p : pairs - 1 - p;
+      const unsigned q = dir == Dir::Out ? p : pairs - 1 - p;
       r.order[k++] = pa[q];
       if (!single[q]) r.order[k++] = pb[q];
       if ((p + 1) % per == 0 || p + 1 == pairs) r.stepEnd[r.count++] = uint8_t(k);
@@ -141,6 +162,8 @@ inline Steps steps(const Settings& c) {
   r.leds = n;
   return r;
 }
+inline Steps steps(const Settings& c) { return stepsFor(c, Fn::Shift, c.dir, c.group); }
+inline Steps distSteps(const Settings& c) { return stepsFor(c, Fn::Dist, c.distDir, c.distGroup); }
 // The RPM where step k lights: progressive counts down from flash, Fill4k fills 1500..fillEndRpm.
 inline int32_t fillEndAt(const Settings& c, bool cold) {
   const int32_t flash = cold ? c.coldFlashRpm : c.flashRpm;
@@ -182,8 +205,13 @@ inline bool resolve(const Colour& c, unsigned i, unsigned n, uint32_t t, Rgb& ou
 struct Inputs {
   float rpm = NAN, oilC = NAN;   // NAN when there is no fresh reading
   bool turnL = false, turnR = false, abs = false, vsc = false;
+  bool turnLiveValid = false, turnLLamp = false, turnRLamp = false;
+  bool bsmLAdj = false, bsmLApp = false, bsmRAdj = false, bsmRApp = false;
+  bool brake = false, ldwL = false, ldwR = false;
+  uint8_t dist = 0;              // 1..14 close..far, 15 clear, 0 none
   uint8_t gear = 0;              // 1..6 when known; 0 otherwise (neutral/clutch/unknown)
   float downRpm = NAN;           // predicted RPM in gear - 1 for gears 2..6
+  float rpmRate = 0.f;           // live dRPM/dt (RPM/s) for 1st-gear adaptive flash
 };
 // Indicator functions: constant, or flashing at their own rate while active.
 inline bool flashOn(uint8_t hz10, uint32_t t) { return !hz10 || (uint64_t(t) * hz10 / 5000) % 2 == 0; }
@@ -194,32 +222,37 @@ inline Colour bandSlot(const Settings& c, unsigned idx) {
 
 // Fills px[0..kMax) at full colour for time t (ms); LEDs past count stay off. The caller scales it.
 inline void render(const Settings& c, const Inputs& in, uint32_t t, Rgb* px) {
+  static constexpr float kGearRatios[7] = {0.f, 3.626f, 2.189f, 1.541f, 1.213f, 1.000f, 0.767f};
   Colour col[kMax]{};
   const Steps st = steps(c);
   if (std::isfinite(in.rpm) && st.count) {
     const bool cd = cold(c, in.oilC);
     const int32_t flash = cd ? c.coldFlashRpm : c.flashRpm;
-    const bool atFlash = in.rpm >= float(flash);
+    int32_t effFlash = flash;
+    if (c.firstGearLead && !cd && in.gear == 1 && in.rpmRate > 0.f) {
+      const int32_t target = flash + 550;
+      int32_t pred = target - int32_t(in.rpmRate * 0.55f);
+      if (pred < flash - 1000) pred = flash - 1000;
+      if (pred > flash) pred = flash;
+      effFlash = pred;
+    }
+    const bool atFlash = in.rpm >= float(effFlash);
     unsigned lit = 0;
     for (unsigned k = 0; k < st.count; ++k) if (in.rpm >= float(stepRpm(c, cd, k, st.count))) ++lit;
     const bool phaseA = !c.flashHz || (uint64_t(t) * c.flashHz / 500) % 2 == 0;
-    // Uniform override colour for adaptive downshift (gears 2..6) or Fill4k colour climb (never affects flash).
+    const bool perLedAdapt = !atFlash && c.adaptive && in.gear >= 2 && in.gear <= 6;
+    const float ratioMul = perLedAdapt ? (kGearRatios[in.gear - 1] / kGearRatios[in.gear]) : 0.f;
+    // Uniform override colour for Fill4k colour climb when not using per-LED adaptive downshift (never affects flash).
     bool useUniform = false;
     Colour uniformCol{};
-    if (!atFlash) {
-      if (c.adaptive && in.gear >= 2 && in.gear <= 6 && std::isfinite(in.downRpm)) {
-        useUniform = true;
-        uniformCol = in.downRpm < float(c.downWarnRpm) ? bandSlot(c, 0)
-                   : in.downRpm <= float(c.downLimitRpm) ? bandSlot(c, 1) : bandSlot(c, 2);
-      } else if (c.style == Style::Fill4k) {
-        useUniform = true;
-        const int32_t end = fillEndAt(c, cd);
-        if (in.rpm < float(end)) uniformCol = bandSlot(c, 0);
-        else {
-          const float span = float(flash > end ? flash - end : 1);
-          const float frac = (in.rpm - float(end)) / span;
-          uniformCol = frac < (1.f / 3.f) ? bandSlot(c, 0) : frac < (2.f / 3.f) ? bandSlot(c, 1) : bandSlot(c, 2);
-        }
+    if (!atFlash && !perLedAdapt && c.style == Style::Fill4k) {
+      useUniform = true;
+      const int32_t end = fillEndAt(c, cd);
+      if (in.rpm < float(end)) uniformCol = bandSlot(c, 0);
+      else {
+        const float span = float(flash > end ? flash - end : 1);
+        const float frac = (in.rpm - float(end)) / span;
+        uniformCol = frac < (1.f / 3.f) ? bandSlot(c, 0) : frac < (2.f / 3.f) ? bandSlot(c, 1) : bandSlot(c, 2);
       }
     }
     // band colour of each shift LED, counted in lighting order
@@ -230,7 +263,11 @@ inline void render(const Settings& c, const Inputs& in, uint32_t t, Rgb* px) {
       if (atFlash) col[i] = phaseA ? c.flashA : c.flashB;
       else if (step < lit) {
         Colour b = uniformCol;
-        if (!useUniform) {
+        if (perLedAdapt) {
+          const float stepDown = float(stepRpm(c, cd, step, st.count)) * ratioMul;
+          b = stepDown < float(c.downWarnRpm) ? bandSlot(c, 0)
+            : stepDown <= float(c.downLimitRpm) ? bandSlot(c, 1) : bandSlot(c, 2);
+        } else if (!useUniform) {
           b = c.bandCount ? c.bands[c.bandCount - 1].c : Colour::hex(0xFFFFFF);
           unsigned acc = 0;
           for (unsigned q = 0; q < c.bandCount; ++q) { acc += c.bands[q].n; if (k < acc) { b = c.bands[q].c; break; } }
@@ -240,13 +277,62 @@ inline void render(const Settings& c, const Inputs& in, uint32_t t, Rgb* px) {
       ++k;
     }
   }
+  const Steps ds = distSteps(c);
+  if (ds.count) {
+    const bool hasDist = in.dist >= 1 && in.dist <= c.distStart;
+    const bool atDistFlash = (in.dist >= 1 && in.dist <= c.distFlash) || (c.distBrakeFlash && in.brake);
+    unsigned lit = 0;
+    if (!atDistFlash && hasDist) {
+      const unsigned span = c.distStart > c.distFlash ? unsigned(c.distStart - c.distFlash) : 1u;
+      const unsigned closeness = unsigned(c.distStart - in.dist) + 1u;
+      lit = (closeness * ds.count + span - 1u) / span;
+      if (lit > ds.count) lit = ds.count;
+    }
+    const bool dPhaseA = !c.distFlashHz || (uint64_t(t) * c.distFlashHz / 500) % 2 == 0;
+    unsigned k = 0, step = 0;
+    for (unsigned j = 0; j < ds.leds; ++j) {
+      while (step < ds.count && j >= ds.stepEnd[step]) ++step;
+      const unsigned i = ds.order[j];
+      if (atDistFlash) col[i] = dPhaseA ? c.distFlashA : c.distFlashB;
+      else if (step < lit) {
+        Colour b = c.distBandCount ? c.distBands[c.distBandCount - 1].c : Colour::hex(0xFFFFFF);
+        unsigned acc = 0;
+        for (unsigned q = 0; q < c.distBandCount; ++q) { acc += c.distBands[q].n; if (k < acc) { b = c.distBands[q].c; break; } }
+        col[i] = c.own[i].kind != Kind::None ? c.own[i] : b;
+      }
+      ++k;
+    }
+  }
   for (unsigned i = 0; i < c.count; ++i) {
     const Fn f = c.fn[i];
-    const Colour* fc = nullptr; uint8_t hz = 0; bool active = false;
-    if (f == Fn::TurnL || f == Fn::TurnR) { active = f == Fn::TurnL ? in.turnL : in.turnR; fc = &c.turn; hz = c.turnHz10; }
-    else if (f == Fn::Abs) { active = in.abs; fc = &c.abs; hz = c.absHz10; }
-    else if (f == Fn::Vsc) { active = in.vsc; fc = &c.vsc; hz = c.vscHz10; }
-    if (fc && active) col[i] = flashOn(hz, t) ? (c.own[i].kind != Kind::None ? c.own[i] : *fc) : Colour{};
+    if (f == Fn::TurnL || f == Fn::TurnR) {
+      const bool isL = f == Fn::TurnL;
+      bool lit = false;
+      if (c.turnHz10 == kTurnSync) {
+        lit = in.turnLiveValid ? (isL ? in.turnLLamp : in.turnRLamp) : ((isL ? in.turnL : in.turnR) && (t % 660) < 340);
+      } else {
+        lit = (isL ? in.turnL : in.turnR) && flashOn(c.turnHz10, t);
+      }
+      if (lit) col[i] = c.own[i].kind != Kind::None ? c.own[i] : c.turn;
+    } else if (f == Fn::Abs && in.abs) {
+      if (flashOn(c.absHz10, t)) col[i] = c.own[i].kind != Kind::None ? c.own[i] : c.abs;
+    } else if (f == Fn::Vsc && in.vsc) {
+      if (flashOn(c.vscHz10, t)) col[i] = c.own[i].kind != Kind::None ? c.own[i] : c.vsc;
+    } else if (f == Fn::Brake && in.brake) {
+      if (flashOn(c.brakeHz10, t)) col[i] = c.own[i].kind != Kind::None ? c.own[i] : c.brake;
+    } else if ((f == Fn::LdwL && in.ldwL) || (f == Fn::LdwR && in.ldwR)) {
+      if (flashOn(c.ldwHz10, t)) col[i] = c.own[i].kind != Kind::None ? c.own[i] : c.ldw;
+    } else if (f == Fn::BsmL || f == Fn::BsmR) {
+      const bool isL = f == Fn::BsmL;
+      const bool adj = isL ? in.bsmLAdj : in.bsmRAdj;
+      const bool app = isL ? in.bsmLApp : in.bsmRApp;
+      const bool warn = isL ? (in.turnL || in.ldwL) : (in.turnR || in.ldwR);
+      if (adj || app) {
+        const Colour* bc = app ? &c.bsmApp : &c.bsmAdj;
+        const uint8_t bhz = warn ? c.bsmTurnHz10 : app ? c.bsmAppHz10 : c.bsmAdjHz10;
+        if (bc->kind != Kind::None && flashOn(bhz, t)) col[i] = c.own[i].kind != Kind::None ? c.own[i] : *bc;
+      }
+    }
   }
   for (unsigned i = 0; i < kMax; ++i) {
     px[i] = Rgb{};
@@ -261,21 +347,33 @@ inline float scale(const Settings& c, float x) {
 }
 
 // ---------- the function demo (prototype "Demo"): every function in turn, repeated ----------
-enum class Part : uint8_t { TurnL, TurnR, Abs, Vsc, WarmSweep, WarmFlash, ColdSweep, ColdFlash, Walk };
+enum class Part : uint8_t {
+  TurnL, TurnR, BsmLAdj, BsmLApp, BsmLTurn, BsmRAdj, BsmRApp, BsmRTurn,
+  Abs, Vsc, Brake, LdwL, LdwR, DistSweep, DistFlash, WarmSweep, WarmFlash, ColdSweep, ColdFlash, Walk
+};
 inline const char* partName(Part p) {
-  static const char* names[] = {"turn L", "turn R", "abs", "vsc", "warm sweep", "warm flash", "cold sweep", "cold flash", "walk"};
+  static const char* names[] = {
+    "turn L", "turn R", "bsm L adj", "bsm L app", "bsm L turn", "bsm R adj", "bsm R app", "bsm R turn",
+    "abs", "vsc", "brake", "ldw L", "ldw R", "dist sweep", "dist flash", "warm sweep", "warm flash", "cold sweep", "cold flash", "walk"
+  };
   return names[int(p)];
 }
-struct Show { Part parts[9]; uint16_t ms[9]; unsigned count = 0; uint32_t length = 0; };
+struct Show { Part parts[20]; uint16_t ms[20]; unsigned count = 0; uint32_t length = 0; };
 inline Show showScript(const Settings& c) {
   Show s;
-  bool has[6]{};
+  bool has[12]{};
   for (unsigned i = 0; i < c.count; ++i) has[int(c.fn[i])] = true;
   auto add = [&s](Part p, uint16_t ms) { s.parts[s.count] = p; s.ms[s.count++] = ms; s.length += ms; };
   if (has[int(Fn::TurnL)]) add(Part::TurnL, 2200);
   if (has[int(Fn::TurnR)]) add(Part::TurnR, 2200);
+  if (has[int(Fn::BsmL)]) { add(Part::BsmLAdj, 1200); add(Part::BsmLApp, 1400); add(Part::BsmLTurn, 1400); }
+  if (has[int(Fn::BsmR)]) { add(Part::BsmRAdj, 1200); add(Part::BsmRApp, 1400); add(Part::BsmRTurn, 1400); }
   if (has[int(Fn::Abs)]) add(Part::Abs, 1600);
   if (has[int(Fn::Vsc)]) add(Part::Vsc, 1600);
+  if (has[int(Fn::Brake)]) add(Part::Brake, 1600);
+  if (has[int(Fn::LdwL)]) add(Part::LdwL, 1600);
+  if (has[int(Fn::LdwR)]) add(Part::LdwR, 1600);
+  if (has[int(Fn::Dist)]) { add(Part::DistSweep, 3000); add(Part::DistFlash, 1600); }
   if (has[int(Fn::Shift)]) {
     add(Part::WarmSweep, 4200); add(Part::WarmFlash, 1800);
     if (c.oilGate) { add(Part::ColdSweep, 4200); add(Part::ColdFlash, 1800); }
@@ -292,7 +390,27 @@ inline const char* show(const Settings& c, uint32_t t, Rgb* px) {
   const Part part = s.parts[p];
   const uint32_t ms = s.ms[p];
   Inputs in;
-  in.turnL = part == Part::TurnL; in.turnR = part == Part::TurnR; in.abs = part == Part::Abs; in.vsc = part == Part::Vsc;
+  in.turnL = part == Part::TurnL || part == Part::BsmLTurn;
+  in.turnR = part == Part::TurnR || part == Part::BsmRTurn;
+  in.bsmLAdj = part == Part::BsmLAdj || part == Part::BsmLTurn;
+  in.bsmLApp = part == Part::BsmLApp;
+  in.bsmRAdj = part == Part::BsmRAdj || part == Part::BsmRTurn;
+  in.bsmRApp = part == Part::BsmRApp;
+  in.abs = part == Part::Abs;
+  in.vsc = part == Part::Vsc;
+  in.brake = part == Part::Brake || part == Part::DistFlash;
+  in.ldwL = part == Part::LdwL;
+  in.ldwR = part == Part::LdwR;
+  if (part == Part::DistSweep) {
+    const float f = std::fmin(1.f, float(t) / (float(ms) * .85f));
+    const int lo = int(c.distFlash) + 1;
+    const int hi = int(c.distStart);
+    int d = hi - int(std::floor(float(hi >= lo ? hi - lo + 1 : 1) * f));
+    if (d < lo) d = lo;
+    in.dist = uint8_t(d);
+  } else if (part == Part::DistFlash) {
+    in.dist = c.distFlash;
+  }
   const Steps st = steps(c);
   const bool coldPart = part == Part::ColdSweep || part == Part::ColdFlash;
   in.oilC = float(c.oilTarget + (coldPart ? -20 : 20));
@@ -434,7 +552,7 @@ inline bool renderBoot(uint32_t t, unsigned count, Rgb* px) {
 // &dir=out&group=2&bands=6:00FF00,6:FFD500,2:E0323C&fa=A64DFF&fb=FFFFFF&fhz=8&rpm=7000,250&oil=1,80
 // &cold=4500,150&bright=25,square
 // A colour is six hex digits, "rb" for rainbow, or empty for none. Every key is required, once.
-inline char fnChar(Fn f) { return "0SAVLR"[int(f)]; }
+inline char fnChar(Fn f) { return "0SAVLRbBKDlr"[int(f)]; }
 inline const char* dirName(Dir d) { static const char* n[] = {"ltr", "rtl", "out", "in"}; return n[int(d)]; }
 inline const char* curveName(Curve c) { static const char* n[] = {"linear", "square", "cube"}; return n[int(c)]; }
 inline const char* styleName(Style s) { return s == Style::Fill4k ? "fill" : "prog"; }
@@ -477,6 +595,17 @@ inline size_t encode(const Settings& s, char* out, size_t cap) {
       unsigned(s.coldStepRpm), unsigned(s.ratio), curveName(s.curve),
       styleName(s.style), unsigned(s.fillEndRpm), s.adaptive ? 1u : 0u,
       unsigned(s.downWarnRpm), unsigned(s.downLimitRpm), s.bootAnim ? 1u : 0u);
+  colourText(s.brake, t1);
+  add("&brk=%s,%u", t1, unsigned(s.brakeHz10));
+  colourText(s.bsmAdj, t1); colourText(s.bsmApp, t2); colourText(s.bsmTurn, t3);
+  add("&bsm=%s,%u,%s,%u,%s,%u", t1, unsigned(s.bsmAdjHz10), t2, unsigned(s.bsmAppHz10), t3, unsigned(s.bsmTurnHz10));
+  add("&dist=%s,%u,%u,%u,%u&dbands=", dirName(s.distDir), unsigned(s.distGroup), unsigned(s.distStart),
+      unsigned(s.distFlash), s.distBrakeFlash ? 1u : 0u);
+  for (unsigned i = 0; i < s.distBandCount; ++i) { colourText(s.distBands[i].c, c); add("%s%u:%s", i ? "," : "", unsigned(s.distBands[i].n), c); }
+  colourText(s.distFlashA, t1); colourText(s.distFlashB, t2);
+  add("&dfl=%s,%s,%u", t1, t2, unsigned(s.distFlashHz));
+  colourText(s.ldw, t1);
+  add("&ldw=%s,%u&g1f=%u", t1, unsigned(s.ldwHz10), s.firstGearLead ? 1u : 0u);
   return ok ? n : 0;
 }
 
@@ -520,9 +649,10 @@ inline bool hz10(long v) { return v == 0 || v == 15 || v == 30 || v == 60; }
 inline bool decode(const char* text, size_t length, Settings& out) {
   using namespace detail;
   static const char* keys[] = {"v", "name", "n", "fn", "own", "turn", "abs", "vsc", "hz", "dir", "group",
-                               "bands", "fa", "fb", "fhz", "rpm", "oil", "cold", "bright", "style", "adapt", "boot"};
+                               "bands", "fa", "fb", "fhz", "rpm", "oil", "cold", "bright", "style", "adapt", "boot",
+                               "brk", "bsm", "dist", "dbands", "dfl", "ldw", "g1f"};
   constexpr unsigned kKeys = sizeof(keys) / sizeof(keys[0]);
-  constexpr unsigned kRequired = 19;   // style, adapt & boot are optional for backwards compatibility with saved v=1 NVS
+  constexpr unsigned kRequired = 19;   // style, adapt, boot & safety keys are optional for backwards compatibility with saved v=1 NVS
   if (!text || !length || length >= kTextMax) return false;
   Span val[kKeys]{}; bool seen[kKeys]{};
   size_t i = 0;
@@ -553,9 +683,9 @@ inline bool decode(const char* text, size_t length, Settings& out) {
   s.count = uint8_t(v);
   if (val[3].n != s.count) return false;
   for (unsigned j = 0; j < s.count; ++j) {
-    const char* p = std::strchr("0SAVLR", val[3].p[j]);
+    const char* p = std::strchr("0SAVLRbBKDlr", val[3].p[j]);
     if (!p || !*p) return false;
-    s.fn[j] = Fn(p - "0SAVLR");
+    s.fn[j] = Fn(p - "0SAVLRbBKDlr");
   }
   Span parts[kMax];
   if (split(val[4], parts, kMax) != int(s.count)) return false;
@@ -563,7 +693,11 @@ inline bool decode(const char* text, size_t length, Settings& out) {
   if (!colour(val[5], s.turn, false) || !colour(val[6], s.abs, false) || !colour(val[7], s.vsc, false)) return false;
   if (split(val[8], parts, 3) != 3) return false;
   uint8_t* hz[] = {&s.turnHz10, &s.absHz10, &s.vscHz10};
-  for (int j = 0; j < 3; ++j) { if (!number(parts[j], 0, 60, v) || !hz10(v)) return false; *hz[j] = uint8_t(v); }
+  for (int j = 0; j < 3; ++j) {
+    if (!number(parts[j], 0, kTurnSync, v)) return false;
+    if (!(hz10(v) || (j == 0 && v == kTurnSync))) return false;
+    *hz[j] = uint8_t(v);
+  }
   unsigned d = 0; while (d < 4 && !eq(val[9], dirName(Dir(d)))) ++d;
   if (d == 4) return false;
   s.dir = Dir(d);
@@ -614,6 +748,62 @@ inline bool decode(const char* text, size_t length, Settings& out) {
   if (seen[21]) {
     if (!number(val[21], 0, 1, a)) return false;
     s.bootAnim = a == 1;
+  }
+  if (seen[22]) {
+    if (split(val[22], parts, 2) != 2 || !colour(parts[0], s.brake, false) ||
+        !number(parts[1], 0, 60, a) || !hz10(a)) return false;
+    s.brakeHz10 = uint8_t(a);
+  }
+  if (seen[23]) {
+    if (split(val[23], parts, 6) != 6 ||
+        !colour(parts[0], s.bsmAdj, true) || !number(parts[1], 0, 60, a) || !hz10(a) ||
+        !colour(parts[2], s.bsmApp, true) || !number(parts[3], 0, 60, b2) || !hz10(b2)) return false;
+    long c2;
+    if (!colour(parts[4], s.bsmTurn, true) || !number(parts[5], 0, 60, c2) || !hz10(c2)) return false;
+    s.bsmAdjHz10 = uint8_t(a); s.bsmAppHz10 = uint8_t(b2); s.bsmTurnHz10 = uint8_t(c2);
+  }
+  if (seen[24]) {
+    long c2, d2;
+    if (split(val[24], parts, 5) != 5) return false;
+    unsigned dd = 0; while (dd < 4 && !eq(parts[0], dirName(Dir(dd)))) ++dd;
+    if (dd == 4 || !number(parts[1], 1, 6, a)) return false;
+    const bool dsym = Dir(dd) == Dir::Out || Dir(dd) == Dir::In;
+    if (dsym ? (a % 2 != 0) : a > 4) return false;
+    if (!number(parts[2], 2, 14, b2) || !number(parts[3], 1, 14, c2) || c2 > b2 ||
+        !number(parts[4], 0, 1, d2)) return false;
+    s.distDir = Dir(dd); s.distGroup = uint8_t(a);
+    s.distStart = uint8_t(b2); s.distFlash = uint8_t(c2);
+    s.distBrakeFlash = d2 == 1;
+  }
+  if (seen[25]) {
+    s.distBandCount = 0;
+    if (val[25].n) {
+      Span b[kBands];
+      const int nb = split(val[25], b, kBands);
+      if (nb < 1) return false;
+      for (int j = 0; j < nb; ++j) {
+        size_t c = 0; while (c < b[j].n && b[j].p[c] != ':') ++c;
+        if (c == b[j].n || !number(Span{b[j].p, c}, 1, kMax, v)) return false;
+        s.distBands[j].n = uint8_t(v);
+        if (!colour(Span{b[j].p + c + 1, b[j].n - c - 1}, s.distBands[j].c, false)) return false;
+      }
+      s.distBandCount = uint8_t(nb);
+    }
+  }
+  if (seen[26]) {
+    if (split(val[26], parts, 3) != 3 || !colour(parts[0], s.distFlashA, false) ||
+        !colour(parts[1], s.distFlashB, true) || !number(parts[2], 0, 12, a) ||
+        (a != 0 && a != 4 && a != 8 && a != 12)) return false;
+    s.distFlashHz = uint8_t(a);
+  }
+  if (seen[27]) {
+    if (split(val[27], parts, 2) != 2 || !colour(parts[0], s.ldw, false) ||
+        !number(parts[1], 0, 60, a) || !hz10(a)) return false;
+    s.ldwHz10 = uint8_t(a);
+  }
+  if (seen[28]) {
+    if (!number(val[28], 0, 1, a)) return false;
+    s.firstGearLead = a == 1;
   }
   out = s;
   return true;

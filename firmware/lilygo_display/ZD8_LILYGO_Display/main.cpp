@@ -1,4 +1,4 @@
-// ZD8 LILYGO display v0.5.25, 2026-12-19, Alcy2 start page (random-angle boot splash, blinking, animations, heel-and-toe spin, 0.4 g G-meter, ABS/TC boxes), EyeSight BRAKE overlay, live APA102 shift lights (startup animation, Fill4k, Adaptive Downshift, ABS/TC), slosh-rejected fuel model, Overview layout, cruise stalk control, phone .ZD8 logger with event flags, two-core WebSocket cluster.
+// ZD8 LILYGO display v0.5.26, 2026-12-23, Alcy2 start page (random-angle boot splash, blinking, animations, heel-and-toe spin, 0.4 g G-meter, ABS/TC boxes), EyeSight BRAKE overlay, live APA102 shift lights (startup animation, Fill4k, Adaptive Downshift, ABS/TC), slosh-rejected fuel model, Overview layout, cruise stalk control, phone .ZD8 logger with event flags, two-core WebSocket cluster.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_timer.h>
@@ -224,10 +224,9 @@ void sendLeds(const shiftlight::Rgb* px){
   ledSpi.writeBytes(bytes,n);
   ledSpi.endTransaction();
 }
-// Strip inputs from the display's view: nothing without car data (Lost or Waiting), never a stale zero.
-ledcfg::Inputs ledInputs(Time now){
+// Strip inputs from the display's view (caller holds dataLock).
+ledcfg::Inputs ledInputsLocked(Time now){
   ledcfg::Inputs in;
-  Hold h;
   const auto& v=model.screen.view;
   if(v.link!=raijin::Link::Live&&v.link!=raijin::Link::Loss&&v.link!=raijin::Link::Stale)return in;
   in.rpm=std::isfinite(v.rpm)?float(v.rpm):NAN;
@@ -235,9 +234,18 @@ ledcfg::Inputs ledInputs(Time now){
   const Time viewAt=state.source==lilygo::Source::Usb?replay.viewTime(now):now;
   const auto turns=receiver.turns(viewAt);
   in.turnL=turns.left;in.turnR=turns.right;
+  in.turnLLamp=turns.leftLamp;in.turnRLamp=turns.rightLamp;
+  in.turnLiveValid=(state.source!=lilygo::Source::Demo);
   if(state.source!=lilygo::Source::Demo){
     in.abs=receiver.absActive(viewAt);
     in.vsc=receiver.tcActive(viewAt);
+    in.brake=receiver.eyesightBrake(viewAt);
+    in.ldwL=receiver.ldwLeft(viewAt);
+    in.ldwR=receiver.ldwRight(viewAt);
+    in.rpmRate=receiver.rpmRate(viewAt);
+    const auto b=receiver.bsm(viewAt);
+    in.bsmLAdj=b.leftAdj;in.bsmLApp=b.leftApp;in.bsmRAdj=b.rightAdj;in.bsmRApp=b.rightApp;
+    in.dist=receiver.eyesightDist(viewAt);
   }
   if(v.gear>='1'&&v.gear<='6'){
     in.gear=uint8_t(v.gear-'0');
@@ -261,9 +269,9 @@ void saveFuelNvs(const zd8::fuel::SavedState& s){
     prefs.end();
   }
 }
-// Knob every 20 ms. LEDs every 20 ms in every mode; when off, the all-off frame clears within 20 ms any colours
-// a strip shows when it is plugged in after the display or picks up from a glitch (; was every 500 ms).
-void shiftLight(Time now){
+// Knob sampled every 20 ms on loop(); LED rendering runs on a dedicated 50.0 Hz Core-1 task so
+// LCD frame pushes (~40-60 ms) never cause 3/6 Hz BSM or 8 Hz shift flashes to alias.
+void sampleKnob(Time now){
   if(now-knobAt>=Time(shiftlight::kSampleMs)){
     const float dt=knobAt?float(now-knobAt):float(shiftlight::kSampleMs);
     knobAt=now;
@@ -278,21 +286,45 @@ void shiftLight(Time now){
     }
     if(state.controls.knob)setBacklight(screenDrive().hw);
   }
-  if(now-ledAt<Time(shiftlight::kSampleMs))return;
-  ledAt=now;
-  shiftlight::Rgb px[ledcfg::kMax]{};
-  const char* step="off";
-  const uint32_t t=uint32_t(now-demoAt);
-  if(ledMode==lilygo::Leds::Demo)step=shiftlight::demo(t,px,ledBoard.count);   // v0.5.4 bench test
-  else if(ledMode==lilygo::Leds::Show)step=ledcfg::show(ledShown,t,px);
-  else if(ledMode==lilygo::Leds::Live){
-    if(bootAnimActive&&now>=bootAnimStart&&ledcfg::renderBoot(uint32_t(now-bootAnimStart),ledBoard.count,px))step="boot";
-    else{bootAnimActive=false;ledcfg::render(ledBoard,ledInputs(now),uint32_t(now),px);step="live";}
+}
+void ledTask(void*){
+  TickType_t wake=xTaskGetTickCount();
+  for(;;){
+    const Time now=clockMs();
+    shiftlight::Rgb px[ledcfg::kMax]{};
+    const char* step="off";
+    float scale=0.f;
+    lilygo::Leds mode;
+    ledcfg::Settings cfgSnap;
+    ledcfg::Inputs in;
+    Time demoStart=0,bootStart=0;
+    bool bootOn=false;
+    {
+      Hold h;
+      mode=ledMode;
+      scale=state.shift.led;
+      demoStart=demoAt;
+      if(mode==lilygo::Leds::Show)cfgSnap=ledShown;
+      else cfgSnap=ledBoard;
+      bootOn=bootAnimActive;
+      bootStart=bootAnimStart;
+      if(mode==lilygo::Leds::Live&&!bootOn)in=ledInputsLocked(now);
+    }
+    const uint32_t t=uint32_t(now-demoStart);
+    if(mode==lilygo::Leds::Demo)step=shiftlight::demo(t,px,cfgSnap.count);
+    else if(mode==lilygo::Leds::Show)step=ledcfg::show(cfgSnap,t,px);
+    else if(mode==lilygo::Leds::Live){
+      if(bootOn&&now>=bootStart&&ledcfg::renderBoot(uint32_t(now-bootStart),cfgSnap.count,px)){step="boot";}
+      else{
+        if(bootOn){Hold h;bootAnimActive=false;in=ledInputsLocked(now);}
+        ledcfg::render(cfgSnap,in,uint32_t(now),px);step="live";
+      }
+    }
+    {Hold h;state.shift.step=step;}
+    for(auto& p:px)p=shiftlight::scaled(p,scale);
+    sendLeds(px);
+    vTaskDelayUntil(&wake,pdMS_TO_TICKS(shiftlight::kSampleMs));
   }
-  float scale;
-  {Hold h;state.shift.step=step;scale=state.shift.led;}
-  for(auto& p:px)p=shiftlight::scaled(p,scale);
-  sendLeds(px);
 }
 void buttons(Time now){
   if(digitalRead(BUTTON_2)==LOW){
@@ -380,7 +412,7 @@ void report(Time now){
   portENTER_CRITICAL(&rxLock);const uint32_t lost=drops,peer=wrongPeer,len=wrongLength;portEXIT_CRITICAL(&rxLock);
   UsbLine msg{};
   const int n=snprintf(msg.text,sizeof(msg.text),
-    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.5.25 source=%s page=%s brightness=%u knob=%s knob_mv=%ld leds=%s remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu push=%d push_sent=%lu push_dropped=%lu stalk=%lu stalk_blocked=%lu log=%d log_msgs=%lu log_drops=%lu log_fails=%lu\n",
+    "R boot=%08lx%08lx ms=%lu state=%s board=LILYGO_REMOTE replay=1 v=0.5.26 source=%s page=%s brightness=%u knob=%s knob_mv=%ld leds=%s remote=%u packets=%lu frames=%lu gaps=%lu duplicates=%lu rx_drops=%lu usb_drops=%lu malformed=%lu wrong_peer=%lu auth_failures=%lu late_draws=%lu usb_errors=%lu push=%d push_sent=%lu push_dropped=%lu stalk=%lu stalk_blocked=%lu log=%d log_msgs=%lu log_drops=%lu log_fails=%lu\n",
     (unsigned long)(boot>>32),(unsigned long)boot,(unsigned long)now,
     state.source==lilygo::Source::Demo?"DEMO":state.source==lilygo::Source::Usb?"USB_REPLAY":!ready?"RADIO_ERROR":"RADIO",
     lilygo::sourceName(state.source),lilygo::pageName(state.controls.page),unsigned(backlight),state.controls.knob?"on":"off",(long)state.shift.mv,
@@ -466,8 +498,9 @@ void setup(){
   }
   nextFrame=clockMs();
   xTaskCreatePinnedToCore(dataTask,"zd8-data",8192,nullptr,5,nullptr,0);
+  xTaskCreatePinnedToCore(ledTask,"zd8-leds",4096,nullptr,3,nullptr,1);
 }
-// Core 1: buttons, phone settings, knob, shift lights and LCD frames. Radio and USB are on core 0.
+// Core 1: buttons, phone settings, knob and LCD frames. LEDs run on ledTask (50 Hz); radio/USB on core 0.
 void loop(){
   if(!framebuffer){delay(20);return;}
   buttons(clockMs());
@@ -476,10 +509,11 @@ void loop(){
   uint32_t changeId;
   lilygo::Controls controls;
   if(remote_server::pending(controls,changeId)) {
-    {Hold h;state.controls=controls;shownChange=changeId;}
+    Hold h;
+    state.controls=controls;shownChange=changeId;
     setBacklight(screenDrive().hw);joinScreen=false;nextFrame=now;
     if(state.controls.leds!=ledMode){
-      ledMode=state.controls.leds;demoAt=now;ledAt=0;
+      ledMode=state.controls.leds;demoAt=now;
       if(ledMode!=lilygo::Leds::Show)ledShown=ledBoard;
     }
   }
@@ -488,12 +522,15 @@ void loop(){
     static ledcfg::Settings board,trial;
     uint32_t boardId,tryId;
     remote_server::ledSettings(board,boardId,trial,tryId);
-    if(boardId!=ledBoardSeen){ledBoardSeen=boardId;ledBoard=board;if(ledMode!=lilygo::Leds::Show)ledShown=board;ledAt=0;}
-    if(tryId!=ledTrySeen){ledTrySeen=tryId;ledShown=trial;demoAt=now;ledAt=0;}
+    if(boardId!=ledBoardSeen||tryId!=ledTrySeen){
+      Hold h;
+      if(boardId!=ledBoardSeen){ledBoardSeen=boardId;ledBoard=board;if(ledMode!=lilygo::Leds::Show)ledShown=board;}
+      if(tryId!=ledTrySeen){ledTrySeen=tryId;ledShown=trial;demoAt=now;}
+    }
     if(applyPresetOne&&ledBoardSeen){applyPresetOne=false;usePreset(0,now);}   // after a stalk restart
   }
   if(redraw.exchange(false))nextFrame=now;
-  shiftLight(now);
+  sampleKnob(now);
   if(now>=nextFrame){
     const unsigned due=unsigned((now-nextFrame)/50)+1;
     if(due>1)lateDraws+=due-1;
@@ -505,7 +542,7 @@ void loop(){
     lilygo::Source source;
     lilygo::Page page;
     double latG=NAN,longG=NAN;
-    bool absOn=false,tcOn=false,brakeAlert=false,doFuelSave=false;
+    bool absOn=false,tcOn=false,brakeAlert=false,fuelSlosh=false,doFuelSave=false;
     zd8::fuel::SavedState fuelToSave{};
     {
       Hold h;
@@ -530,6 +567,7 @@ void loop(){
       else{
         latG=receiver.latG(viewAt);longG=receiver.longG(viewAt);
         absOn=receiver.absActive(viewAt);tcOn=receiver.tcActive(viewAt);brakeAlert=receiver.eyesightBrake(viewAt);
+        fuelSlosh=state.fuel.sloshAlert;
       }
     }
     if(doFuelSave)saveFuelNvs(fuelToSave);
@@ -538,7 +576,7 @@ void loop(){
     assist.update(screen,dash);
     nextFrame+=Time(due)*50;
     if(joinScreen && remote_server::running)lilygo_ui::drawJoin(framebuffer,remote_server::network,remote_server::passphrase);
-    else if(page==lilygo::Page::Raijin)anime::draw(framebuffer,brain.update(screen,dash.fuelL,dash.airC,latG,longG,absOn,tcOn));   // Alcy2 + ABS/TC boxes
+    else if(page==lilygo::Page::Raijin)anime::draw(framebuffer,brain.update(screen,dash.fuelL,dash.airC,latG,longG,absOn,tcOn,fuelSlosh));   // Alcy2 + ABS/TC boxes + slosh flash
     else if(page==lilygo::Page::Tach){
       tachPage.draw(framebuffer,tachInput(screen.view),now);
       if(!tachPage.ready()){raijin::Canvas canvas(framebuffer);canvas.text("TACH: NOT ENOUGH MEMORY",160,90,12,raijin::red,raijin::Center);}

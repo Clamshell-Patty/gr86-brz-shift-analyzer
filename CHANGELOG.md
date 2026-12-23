@@ -2,6 +2,16 @@
 
 What changed in each update, newest first. The firmware versions are in each sketch's first line.
 
+## 2026-12-23: LILYGO v0.5.26 — EyeSight / BSM / RCTA / LDW CAN signals, expanded LED functions & fuel model tuning
+
+- **LILYGO display v0.5.26:**
+  - **Dedicated 50 Hz Core-1 `ledTask`:** decouples APA102 shift-light rendering from ~40–60 ms LCD pushes so 3–8 Hz flashes never alias.
+  - **Expanded LED strip functions & `/leds` controls:** added **EyeSight Distance bar** (`0x321 B7`, `14 → 2` with Stage-2 `BRAKE` flash), **EyeSight BRAKE** (`0x322 B4 == 0x02`), **LDW L/R** (`0x322 B4 == 0x0C / 0x0B`), **BSM L/R** (`0x228` with RCTA merged, 2-colour Adjacent yellow / Approaching+RCTA red flashing active colour at `6 Hz` on turn signal or same-side LDW), **per-LED gear-ratio Adaptive Downshift** G/Y/R map (gears 2–6), and **1st-gear-only predictive `dRPM/dt` flash lead** (`g1f`).
+  - **Updated defaults & presets (`initVer = 5`):** `turnHz10 = 15` (`1.5 Hz`), `absHz10 = 30` (`3 Hz`), `p0 Default` (`bASSSSSSSSSSSSSSSSVB`, 16 adaptive shift LEDs `4,000 → 6,800 rpm`), `p1 Track` (`bASSSSSSSSSSSSSSSSAB`), `p2 Safety` (`LbADDDDDDDDDDDDDDVBR`), `p3 Adaptive` (`L→R` 20 LEDs).
+  - **Fuel model tuning (`fuel_model.h`) & Alcy2 slosh flash:** raised `sloshAlert` to major slosh only (`>= 12.0 L` over `5 s` or `>= 8.0 L` at `>= 0.50 g`, `3 s` hold), preserved saved `remainingL` on startup when there is no untracked odometer gap, guarded `toppedOff` against braking slosh, and added a `4 Hz` yellow `FUEL L` flash on Alcy2 during major slosh (keeping `< 8.0 L` bingo fuel red, or alternating yellow/red if both occur).
+  - **Phone Readings (`can_replay_js.h`) & logger (`phone-cluster.html`):** corrected `0x228` RHD-first BSM bit order, added `rctaLeft` / `rctaRight` (**95** decoded CAN readings total), and tagged `ZD8REC,1,lilygo-0.5.26`.
+- **CAN bus reference (`docs/can-signals.md`):** separated `0x322` Stage 1 early closing (`B1.7`) vs. Stage 2 dash `BRAKE!` (`B4 == 0x02`), LDW L/R (`0x0C`/`0x0B`), LVSA (`0x0E`), confirmed `0x321 B7` spatial distance, `0x228` RHD-first BSM + RCTA bits, `0x390 B6` `660.0 ms` turn-signal timing, WOT `dRPM/dt` climb rates (`909–985 RPM/s` 2nd, `529 RPM/s` 3rd), and `0x241` flow validation (`~4%` vs. float over ~`30 km`).
+
 ## 2026-12-19: LILYGO v0.5.25, ZD8 dash clip brackets, wireless latency benchmark & CAN findings
 
 - **LILYGO display v0.5.25:**

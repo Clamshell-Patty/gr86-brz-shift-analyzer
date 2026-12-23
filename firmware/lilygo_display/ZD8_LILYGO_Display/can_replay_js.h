@@ -108,15 +108,17 @@ appendFields('321', 500, [
   ['eyesightLead', 'EyeSight lead distance (1..14, 15 clear)', 'band']
 ], b => [b[7]]);
 appendFields('322', 500, [
-  ['eyesightBrake', 'EyeSight BRAKE obstacle warning', '', 'bit'],
-  ['eyesightAlert', 'EyeSight alert code (0x0B LDW cand)', 'raw']
+  ['eyesightBrake', 'EyeSight early closing (B1.7)', '', 'bit'],
+  ['eyesightAlert', 'EyeSight alert (0x02 BRAKE / 0x0B LDW R / 0x0C LDW L / 0x0E LVSA)', 'raw']
 ], b => [bit(b[1], 128), b[4]]);
 appendFields('228', 500, [
   ['bsmLeft', 'Blind-spot radar left', '', 'bit'],
   ['bsmRight', 'Blind-spot radar right', '', 'bit'],
   ['bsmFastL', 'Blind-spot fast approach left', '', 'bit'],
-  ['bsmFastR', 'Blind-spot fast approach right', '', 'bit']
-], b => [bit(b[6], 1), bit(b[6], 2), bit(b[7], 4), bit(b[7], 8)]);
+  ['bsmFastR', 'Blind-spot fast approach right', '', 'bit'],
+  ['rctaLeft', 'RCTA rear cross-traffic left', '', 'bit'],
+  ['rctaRight', 'RCTA rear cross-traffic right', '', 'bit']
+], b => [bit(b[6], 2), bit(b[6], 1), bit(b[7], 8), bit(b[7], 4), bit(b[7], 128), bit(b[7], 64)]);
 appendFields('041', 200, [
   ['fuelCut', 'Injector fuel cut (DFCO / limiter)', '', 'bit'],
   ['idleClosedLoop', 'Closed-loop idle candidate', '', 'bit'],

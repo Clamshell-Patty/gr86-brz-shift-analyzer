@@ -454,14 +454,13 @@ inline void loadLeds() {
   ledcfg::Settings s;
   if (prefs.isKey("board") && prefs.getString("board",text,sizeof(text)) && ledcfg::decode(text,s)) ledBoard=s;
   const uint8_t initVer=prefs.getUChar("init",0);
-  if (initVer<1) {
-    const ledcfg::Settings first[]={ledcfg::defaults(),ledcfg::streetPreset(),ledcfg::rainbowPreset()};
-    for (int i=0;i<3;++i) if (ledcfg::encode(first[i],text,sizeof(text))) { char key[4]={'p',char('0'+i),0}; prefs.putString(key,text); }
-  }
-  if (initVer<2) {
-    // v0.5.25: one-time seed of Slot 4 (p3) with the Adaptive Fill4k preset (p0..p2 and board untouched).
-    if (ledcfg::encode(ledcfg::adaptivePreset(),text,sizeof(text))) prefs.putString("p3",text);
-    prefs.putUChar("init",2);
+  if (initVer<5) {
+    // v0.5.26: Seed all 4 factory presets (p0 Default, p1 Track, p2 Safety, p3 Adaptive L->R) and active board settings.
+    const ledcfg::Settings defs[]={ledcfg::defaults(),ledcfg::trackPreset(),ledcfg::safetyPreset(),ledcfg::adaptivePreset()};
+    for (int i=0;i<4;++i) if (ledcfg::encode(defs[i],text,sizeof(text))) { char key[4]={'p',char('0'+i),0}; prefs.putString(key,text); }
+    if (ledcfg::encode(defs[0],text,sizeof(text))) prefs.putString("board",text);
+    ledBoard=defs[0];
+    prefs.putUChar("init",5);
   }
   for (unsigned i=0;i<ledcfg::kSlots;++i) {
     char key[4]={'p',char('0'+i),0};

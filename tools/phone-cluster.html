@@ -809,7 +809,7 @@ function logStart(resume) {
       started: false, rebase: false, ring0: 0, ringOff: 0, off: [0, 0, 0], c: [0, 0, 0, 0], sess: null, seq: null, saved: false };
     LG.chain = clear.catch(() => {});
     LG.buf = []; LG.bufBytes = 0;
-    out('ZD8REC,1,lilygo-0.5.25\n');
+    out('ZD8REC,1,lilygo-0.5.26\n');
   } else { LG.m.active = true; LG.m.rebase = true; LG.m.seq = null; LG.m.flags = LG.m.flags || 0; }   // a reload can lose up to one flush: clock and gaps restart
   LG.on = true; LG.flushAt = performance.now(); LG.err = '';
   metaSave(); flush(); logConnect(); logPaint();

@@ -21,8 +21,11 @@ struct Config {
   float calmAccelMs2 = 1.5f;             // ~0.15 g limit for calm 0x393 trim
   float calmSpeedKmh = 5.0f;             // Max speed for stationary/calm trim
   float slopeLonMs2 = 0.45f;             // ~2.6 deg stationary pitch/grade
-  float sloshSwingThresholdL = 0.50f;    // 10 s peak-to-peak swing threshold
-  float highGSloshMs2 = 3.43f;           // ~0.35 g lateral/longitudinal trigger
+  float sloshSwingThresholdL = 12.0f;   // 5 s peak-to-peak swing threshold (major slosh)
+  float highGSloshMs2 = 4.90f;           // ~0.50 g lateral/longitudinal trigger
+  float highGSloshDevL = 8.0f;           // Instant deviation from remainingL under high G
+  uint32_t sloshHoldMs = 3000;           // Hold slosh alert for 3 s
+  float calmTrimMaxSwing5sL = 2.5f;      // Stability gate for calm 0x393 trim
   float refuelJumpL = 2.5f;              // Step increase threshold for refuel
   uint32_t engineOnRefuelHoldMs = 4000;  // Sustained stationary jump for refuel
   uint32_t startupSettleMaxMs = 5000;    // Max wait for startup calibration
@@ -276,19 +279,24 @@ class Model {
         const float litres =
             cfg_.tankCapacityL * (1.0f - float(raw) / 1023.0f);
         view_.sensorRawL = litres;
-        view_.toppedOff = raw <= cfg_.brimmedRawThreshold;
 
         recordSloshSample(now_ms, litres);
-        const float swing = computeSloshSwing10s(now_ms);
-        if (swing > view_.maxSloshSwing10sL) {
-          view_.maxSloshSwing10sL = swing;
+        const float swing10s = computeSloshSwing10s(now_ms);
+        if (swing10s > view_.maxSloshSwing10sL) {
+          view_.maxSloshSwing10sL = swing10s;
         }
+        const float swing5s = computeSloshSwingWindow(now_ms, 10u);
         const bool highG = hasImu_ && accelMagMs2() >= cfg_.highGSloshMs2;
-        if (swing >= cfg_.sloshSwingThresholdL ||
+        if (swing5s >= cfg_.sloshSwingThresholdL ||
             (highG && view_.remainingValid &&
-             fabsf(litres - view_.remainingL) >= cfg_.sloshSwingThresholdL)) {
+             fabsf(litres - view_.remainingL) >= cfg_.highGSloshDevL)) {
           view_.sloshAlert = true;
-          sloshHoldUntilMs_ = now_ms + 5000u;
+          sloshHoldUntilMs_ = now_ms + cfg_.sloshHoldMs;
+        }
+        if (!view_.sloshAlert && (!view_.remainingValid || view_.remainingL >= 45.0f)) {
+          view_.toppedOff = raw <= cfg_.brimmedRawThreshold;
+        } else if (raw > cfg_.brimmedRawThreshold) {
+          view_.toppedOff = false;
         }
 
         if (!hasFirstFuel_) {
@@ -297,7 +305,8 @@ class Model {
         }
 
         const bool calm = isCalm();
-        if (calm && !view_.sloshAlert && !view_.slopeAffected) {
+        if (calm && !view_.sloshAlert && !view_.slopeAffected &&
+            swing5s < cfg_.calmTrimMaxSwing5sL) {
           if (view_.sensorCalmL <= 0.0f) {
             view_.sensorCalmL = litres;
           } else {
@@ -350,8 +359,8 @@ class Model {
 
           // Slow calm-only trim when not brimmed and not sloshing
           if (calm && !view_.toppedOff && !view_.sloshAlert &&
-              !view_.slopeAffected && view_.remainingValid &&
-              !refuelHolding_) {
+              !view_.slopeAffected && swing5s < cfg_.calmTrimMaxSwing5sL &&
+              view_.remainingValid && !refuelHolding_) {
             float delta = litres - view_.remainingL;
             const float maxStep = 0.0005f;  // <= 0.005 L/s at 10 Hz
             float step = delta * 0.002f;
@@ -515,6 +524,11 @@ class Model {
         float brimmed = view_.startupPredictedTempCompL;
         if (brimmed > cfg_.tankCapacityL) brimmed = cfg_.tankCapacityL;
         view_.remainingL = brimmed;
+      } else if (!view_.untrackedGap || view_.slopeAffected) {
+        float kept = view_.startupPredictedTempCompL;
+        if (kept < 0.0f) kept = 0.0f;
+        if (kept > cfg_.tankCapacityL) kept = cfg_.tankCapacityL;
+        view_.remainingL = kept;
       } else {
         view_.remainingL = avgL;
       }
@@ -550,14 +564,14 @@ class Model {
     }
   }
 
-  float computeSloshSwing10s(uint32_t now_ms) const {
+  float computeSloshSwingWindow(uint32_t now_ms, uint32_t windowBuckets) const {
     const uint32_t curId = now_ms / 500u;
     bool any = false;
     float minV = 0.0f;
     float maxV = 0.0f;
     for (uint32_t i = 0; i < kSloshBuckets; ++i) {
       const SloshBucket &b = sloshBuckets_[i];
-      if (!b.used || b.bucketId > curId || (curId - b.bucketId) >= kSloshBuckets) {
+      if (!b.used || b.bucketId > curId || (curId - b.bucketId) >= windowBuckets) {
         continue;
       }
       if (!any) {
@@ -570,6 +584,10 @@ class Model {
       }
     }
     return any ? (maxV - minV) : 0.0f;
+  }
+
+  float computeSloshSwing10s(uint32_t now_ms) const {
+    return computeSloshSwingWindow(now_ms, kSloshBuckets);
   }
 };
 

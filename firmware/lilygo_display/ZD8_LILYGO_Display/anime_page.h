@@ -58,7 +58,7 @@ const uint16_t kAnger = rgb(0xff, 0x2e, 0x4a), kZzz = rgb(0xb9, 0xc4, 0xff), kGl
 struct Card { bool on = false, heelToe = false; int from = 0, to = 0, gap = 0; raijin::Rank rank = raijin::Rank::NoScore; };
 struct Frame {
   Mood mood = Mood::Normal; uint8_t fx = 0; const char* say = nullptr; uint16_t sayColor = kAccent; Card card{};
-  bool live = false, blink = false, shiftResult = false, revExcited = false, downClutch = false;
+  bool live = false, blink = false, shiftResult = false, revExcited = false, downClutch = false, fuelSlosh = false;
   uint8_t animKind = AnimNone; float animU = 0.0f, latG = 0.0f, longG = 0.0f;
   uint8_t bootPhase = 0; float bootU = 0.0f, bootAngleDeg = 0.0f; // 1=blank, 2=random-angle Hi!, 3=gauges+slide-in
   Time now = 0;
@@ -117,7 +117,7 @@ public:
   }
   void welcome(Time now) { welcomeUntil = now + 3000; startAnim(AnimHop, now, 550); }
   Frame update(const raijin::Screen& s, double fuelL, double airC, double rawLatG = NAN, double rawLongG = NAN,
-               bool absActive = false, bool tcActive = false) {
+               bool absActive = false, bool tcActive = false, bool fuelSlosh = false) {
     using namespace lilygo_ui::detail;
     if (lastNow != raijin::missingTime && s.now < lastNow) reset();
     if (absActive) absUntil = s.now + 1200;
@@ -129,6 +129,7 @@ public:
       : float(std::fmax(0.0, std::fmin(0.1, double(s.now - lastNow) / 1000.0)));
     lastNow = s.now;
     f.live = linkFresh(v.link);
+    f.fuelSlosh = fuelSlosh && f.live;
     if (f.live) {
       if (plausible(v.rpm, 0.0, 9000.0)) f.rpm = v.rpm;
       if (plausible(v.speed, 0.0, 400.0)) f.speed = v.speed;
@@ -745,9 +746,16 @@ inline void draw(uint16_t* px, const Frame& f) {
   text(px, 258, 96, fLabel, "KM/H", kLabel, 2);
   number(buf, sizeof(buf), f.speed, true);
   text(px, 258, 124, fMid, buf, std::isfinite(f.speed) ? kInk : kLabel, 2);
-  text(px, 300, 96, fLabel, "FUEL L", kLabel, 2);
+  const bool sloshPhase = f.fuelSlosh && ((f.now / 125) % 2 == 0);
+  const uint16_t fuelLabelCol = sloshPhase ? kAccent : kLabel;
+  uint16_t fuelValCol = kLabel;
+  if (std::isfinite(f.fuel)) {
+    if (f.fuel < 8.0) fuelValCol = sloshPhase ? kAccent : kHot;
+    else fuelValCol = sloshPhase ? kAccent : kInk;
+  }
+  text(px, 300, 96, fLabel, "FUEL L", fuelLabelCol, 2);
   number(buf, sizeof(buf), f.fuel, true);
-  text(px, 300, 124, fMid, buf, !std::isfinite(f.fuel) ? kLabel : (f.fuel < 8.0 ? kHot : kInk), 2);
+  text(px, 300, 124, fMid, buf, fuelValCol, 2);
 
   // Tiles: oil, water, intake air. A warning fills the whole tile: blue below 80, yellow above 110, red above 120.
   auto tile = [&](int x, const char* name, double v, bool temp) {

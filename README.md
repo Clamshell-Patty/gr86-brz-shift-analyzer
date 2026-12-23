@@ -17,13 +17,23 @@ drivers.
 
 ![Phone dashboard in landscape](docs/images/phone-landscape.png)
 
-## New: LILYGO v0.5.25, ZD8 Dash Clip Brackets, Wireless Latency & Snow-Day CAN Findings
+## New: LILYGO v0.5.26 — Expanded CAN Signals & Shift-Light Functions
 
-- **LILYGO v0.5.25:**
-  - **Power-on startup animations** (toggleable `On / Off` in `/leds` under **Strip**): 20-LED Audi-inspired custom welcome sweep (`dual yellow sweeps → accelerating 1-by-1 medium-white stack → 100% white collision → full RED shockwave → dim-off`) paired with Alcy2's random-angle `"Hi~!"` boot splash and slide-in on the LCD.
-  - **Live ABS, TC & EyeSight alerts:** `0x139` ABS (`B4.4`) & TC (`B4.5`) drive dedicated shift-light LEDs and Alcy2 blue/orange dialogue boxes; `0x322 B1.7` draws a global red EyeSight `BRAKE` center overlay across every page.
-  - **New shift-light modes & pure RGB controls (`/leds`):** `Fill4k` mode (fills 1-by-1 up to 4,000 rpm then colour-climbs across the full bar), **Adaptive Downshift** colour mode (gears 2–6 colour-coded by predicted downshift RPM: green / yellow `5,500–6,500` / red `>6,500`, leaving 1st, neutral, clutch and shift-flash untouched), pure RGB swatches with direct `R/G/B` sliders, and a one-time Slot 4 `Adaptive` preset seed.
-  - **Slosh-rejected fuel model & live `AIR` fix:** `fuel_model.h` tracks fuel flow, thermal expansion, and slosh-rejected tank level (persisted to NVS on parking-brake pulls), fixed live `AIR --` (`0x390 B4`), added an **Add Flag** button to the phone `.ZD8` logger, and expanded the phone Readings dump to **93** decoded signals.
+- **Additional CAN addresses & decoded signals ([docs/can-signals.md](docs/can-signals.md)):**
+  - **EyeSight `0x322` separated:** Stage 1 early closing (`B1.7`, ~`1.1 s` early) vs. Stage 2 actual dash `BRAKE!` + chime (`B4 == 0x02`), Lane Departure Warning Right (`B4 == 0x0B`, `3.0 s`) & Left (`B4 == 0x0C`, `3.0 s`), Lead Vehicle Has Moved / LVSA (`B4 == 0x0E`, `3.0 s`), and confirmed `B2`/`B3 == 0x00` (active steering LKAS disabled on 6MT).
+  - **`0x321 B7` spatial lead distance:** confirmed pure spatial following distance (`1..14` close→far, `15` clear — not time-to-collision).
+  - **Rear corner radar `0x228` (`BSM` / `LCA` / `RCTA`):** corrected RHD-first bit order (`B6.0` Right / `B6.1` Left adjacent, `B7.2` Right / `B7.3` Left fast approaching) and added **Rear Cross Traffic Alert (`RCTA`)** (`B7.6` Right / `B7.7` Left, identical with brake ON vs. OFF).
+  - **Turn-signal & WOT dynamics:** measured `0x390 B6` OEM cadence (`660.0 ms` / `1.515 Hz`, `~48 ms` behind `0x3AE`), WOT RPM climb rate (`909–985 RPM/s` in 2nd gear, `529 RPM/s` in 3rd), and `0x241` fuel flow validated across ~`30 km` (`~4%` agreement with tank float; `71.9–72.6 L/h` / `69–77 L/100km` WOT in 2nd).
+- **More LED functions & shift-light toys (`/leds` + dedicated 50 Hz Core-1 `ledTask`):**
+  - Any LED on the 20-LED strip can now be assigned to **BSM L/R** (2-colour Adjacent yellow / Approaching+RCTA red; flashes active colour at `6 Hz` on same-side turn signal or LDW), **EyeSight Distance bar** (`14 → 2` with Stage-2 `BRAKE` flash), **EyeSight BRAKE**, **LDW L/R**, **ABS** (`3 Hz` flash), **TC/VSC** (`3 Hz` flash), **Turn L/R** (`1.5 Hz` default or optional `Car sync`), or **Shift** — yes, half of these are completely unnecessary distracted-driving light shows, and you can turn them off or assign whatever you want per LED.
+  - **Per-LED gear-ratio Adaptive Downshift map:** gears 2–6 colour each shift LED green / yellow (`5,500–6,500`) / red (`> 6,500`) for its own downshift RPM so you know which LEDs to clear while braking, plus a **1st-gear-only predictive `dRPM/dt` flash lead** toggle (`g1f`).
+  - **4 updated factory presets** (`p0 Default`: `BSM | ABS | 16 adaptive shift | TC | BSM`, `p1 Track`: `BSM | ABS | 16 fixed shift | ABS | BSM`, `p2 Safety`: `Turn | BSM | ABS | 14 Distance | TC | BSM | Turn`, `p3 Adaptive`: 20-LED L→R adaptive) running on a dedicated 50 Hz LED task so LCD pushes never alias fast flashes.
+- **Fuel model tuning & Alcy2 slosh flash:** relaxed major-slosh detection (`>= 12 L` / `5 s` or `>= 8 L` at `>= 0.5 g`) flashing `FUEL L` yellow at `4 Hz` on Alcy2 (keeping `< 8 L` bingo fuel red, or alternating yellow/red if major slosh occurs on bingo fuel), plus startup preservation of saved `remainingL` when there is no untracked odometer gap.
+- **Phone / web `.ZD8` data logger:** streams every accepted gateway packet (`~850 CAN frames/s`, `~200 packets/s`) over `/logws` into IndexedDB with one-tap `Add Flag` event markers and **95** decoded live CAN readings.
+
+### From v0.5.25: ZD8 Dash Clip Brackets, Wireless Latency & Snow-Day CAN Findings
+
+- **Power-on startup animations** (toggleable `On / Off` in `/leds`): 20-LED Audi-inspired welcome sweep + Alcy2 random-angle `"Hi~!"` boot splash and slide-in on the LCD, plus pure RGB sliders, `Fill4k` mode, and `0x139` ABS/TC Alcy2 dialogue boxes.
 - **Wireless latency benchmark — faster than the OEM cluster:** 240 fps side-by-side testing shows the full wireless path (`Gateway ESP32 → ESP-NOW → LILYGO S3 → Wi-Fi → Phone`) beats the 2026 BRZ OEM digital cluster by **`25–29 ms`** on throttle onset (`46–54 ms` peak, `79–83 ms` release) and **`25–29 ms`** crossing `1,000 rpm` (`42–63 ms` at peak), with `99.93–99.94%` of packets arriving within `25 ms` across 50 minutes of driving. See [Wireless latency vs. OEM cluster](docs/analysis/wireless-latency-vs-oem.md).
 - **ZD8 clip-on dash mounting brackets (STEP):** added two tool-free clip-on brackets to [mechanical/SL1-20-ReV1](mechanical/SL1-20-ReV1/) — **full height** (`SL1-ZD8-DashClip-ReV1.step`) and **LEDs-only height** (`SL1-ZD8-DashClip-LEDsOnlyHeight.step`). No glue, Velcro, or dash screws (may mark dash trim; GR86 fitment unverified).
 - **New CAN bus findings ([docs/can-signals.md](docs/can-signals.md)):** correlated ABS (`0x139 B4.4`, `0x13B B1.7`), TC/VSC active intervention & ECM torque cap (`0x139 B4.5`, `0x13B B1.5 / B4..B5`, `0x328 B4.1`), TC/VSC OFF modes (`0x328`, `0x13C B6.6`, `0x321 B1`), winter-confirmed `0x13C` wheel-corner separation up to `113.5 km/h`, `0x118` EPS speed sensitivity & unit temperature, EyeSight/BSM/fuel-flow/odometer candidates, and parked trunk-load negative ride-height result (+ 57th ASC ID `0x641` trunk-release burst).
@@ -120,7 +130,7 @@ No OBD port and no OBD polling: the data comes from frames the car already sends
 | Folder | Contents |
 |---|---|
 | `firmware/gateway` | Receive-only gateway, v0.3.0. Listen-only CAN controller, no transmit queue. |
-| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.5.25: Alcy2 anime gauge as the start page (random-angle `"Hi~!"` boot splash, 15 poses, blinking, animations, heel-and-toe spin, 0.4 g G-meter, ABS/TC boxes, global EyeSight `BRAKE` overlay), RS-style tach, Overview and Gear pages, slosh-rejected fuel model, full-range perceptual LCD knob dimming, live APA102 shift lights (`/leds` with startup animation toggle, `Fill4k` + Adaptive Downshift, live ABS/TC channels, pure RGB sliders, 4 saved presets), cruise stalk control with preset toast, landscape phone cluster with WebSocket push, `.ZD8` logger with event flags (`/logws`) and 93 decoded Readings, Alcy1 on the phone, and USB replay with a playback slider. |
+| `firmware/lilygo_display` | LILYGO T-Display-S3, v0.5.26: Alcy2 anime gauge as the start page (random-angle `"Hi~!"` boot splash, 15 poses, blinking, animations, heel-and-toe spin, 0.4 g G-meter, ABS/TC boxes, yellow fuel-slosh flash, global EyeSight `BRAKE` overlay), RS-style tach, Overview and Gear pages, slosh-rejected fuel model, full-range perceptual LCD knob dimming, dedicated 50 Hz Core-1 `ledTask` for APA102 shift lights (`/leds` with per-LED BSM/RCTA, Distance, Brake, LDW, ABS/TC, Turn, per-LED Adaptive Downshift, 1st-gear `dRPM/dt` lead, `Fill4k`, pure RGB sliders, 4 saved presets), cruise stalk control with preset toast, landscape phone cluster with WebSocket push, `.ZD8` logger with event flags (`/logws`) and 95 decoded Readings, Alcy1 on the phone, and USB replay with a playback slider. |
 | `firmware/waveshare_dashboard` | Waveshare AMOLED dashboard, v0.3.7: eight swipe pages, microSD recorder with board IMU. Ships silent: voice clips are not included. |
 | `simulator` | **LAB ONLY** LILYGO radio simulator, v0.3.2, for testing displays at a desk. Never connect it to a car. |
 | `tools` | Key generation, recording reader, USB replay panel with a seek slider and shift jumps, [Alcy2 sprites, asset packer and preview](tools/alcy2/), [phone LED settings](tools/phone-leds.html), the [RS-style tach generator](tools/rs_gauge/), passive-CAN source check, and offline HTML tools: Clutch Club, the Alcy1 shift game and a CAN replay viewer. |
@@ -156,9 +166,9 @@ No OBD port and no OBD polling: the data comes from frames the car already sends
 
 ## In development
 
-- **Dedicated gauge UI tiles** for the new `fuel_model.h` outputs (separate fuel flow rate, trip fuel used, and remaining fuel — the model is already live in `v0.5.25` and visible on the phone Readings page).
+- **Dedicated gauge UI tiles** for the new `fuel_model.h` outputs (separate fuel flow rate, trip fuel used, and remaining fuel — the model is already live and visible on the phone Readings page).
 - **Car-agnostic shift-light hardware:** custom LILYGO T-Display-S3 LED driver shield PCB, enclosures, and modular mounts.
-- **Remaining CAN captures:** pure yaw VSC vs. longitudinal TC separation, EyeSight lead-moved alert, and warm-weather A/C clutch verification.
+- **Remaining CAN captures:** pure yaw VSC vs. longitudinal TC separation and warm-weather A/C clutch verification.
 
 ## Tested on
 
